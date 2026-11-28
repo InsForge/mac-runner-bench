@@ -1,0 +1,99 @@
+name: bench
+
+on:
+  workflow_dispatch:
+    inputs:
+      runners:
+        description: 'JSON list of runner labels, e.g. ["macos-26","blacksmith-6vcpu-macos-26","depot-macos-26"]'
+        required: true
+        default: '["macos-26"]'
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  bench:
+    name: bench (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(inputs.runners) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      RUNNER_LABEL: ${{ matrix.runner }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Inventory
+        run: bash scripts/inventory.sh
+
+      - name: Pick and boot an iOS simulator
+        run: |
+          set -euo pipefail
+          read -r SIM_ID SIM_NAME_RAW < <(xcrun simctl list devices available -j | python3 -c '
+          import json, sys, re
+          devs = json.load(sys.stdin)["devices"]
+          ios = sorted((k for k in devs if "iOS" in k),
+                       key=lambda k: [int(x) for x in re.findall(r"\d+", k.split("iOS")[-1])], reverse=True)
+          cands = [(rt, d) for rt in ios for d in devs[rt] if d["name"].startswith("iPhone")]
+          pick = next((c for c in cands if c[1]["name"] == "iPhone 17"), cands[0] if cands else None)
+          if not pick: sys.exit("no iPhone simulator available")
+          rt, d = pick
+          print(d["udid"], d["name"].replace(" ", "_") + "@" + rt.split(".")[-1])
+          ')
+          echo "SIM_ID=$SIM_ID" >> "$GITHUB_ENV"
+          echo "SIM_NAME=$SIM_NAME_RAW" >> "$GITHUB_ENV"
+          t0=$(date +%s)
+          xcrun simctl boot "$SIM_ID" || true
+          xcrun simctl bootstatus "$SIM_ID" -b
+          echo "SIM_SECONDS=$(( $(date +%s) - t0 ))" >> "$GITHUB_ENV"
+          echo "booted $SIM_NAME_RAW ($SIM_ID)"
+
+      - name: Build and test on the simulator
+        run: |
+          set -uo pipefail
+          SCHEME=$(xcodebuild -list -json 2>/dev/null | python3 -c '
+          import json, sys
+          d = json.load(sys.stdin); s = (d.get("workspace") or d.get("project") or {}).get("schemes", [])
+          print("BenchKit" if "BenchKit" in s else ("BenchKit-Package" if "BenchKit-Package" in s else (s[0] if s else "BenchKit")))')
+          echo "scheme: $SCHEME"
+          t0=$(date +%s)
+          xcodebuild test -scheme "$SCHEME" -destination "id=$SIM_ID" -derivedDataPath DerivedData \
+            CODE_SIGNING_ALLOWED=NO | tail -n 40
+          rc=${PIPESTATUS[0]}
+          echo "BUILD_SECONDS=$(( $(date +%s) - t0 ))" >> "$GITHUB_ENV"
+          if [ "$rc" = 0 ]; then echo "BUILD_RESULT=passed" >> "$GITHUB_ENV"; else echo "BUILD_RESULT=failed($rc)" >> "$GITHUB_ENV"; fi
+          exit $rc
+
+      - name: Summarize
+        if: always()
+        run: python3 scripts/summarize.py
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bench-${{ matrix.runner }}
+          path: bench-*.json
+          if-no-files-found: warn
+
+  summary:
+    needs: bench
+    if: always()
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUNNERS: ${{ inputs.runners }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: results
+          pattern: bench-*
+      - run: python3 scripts/combine.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: combined
+          path: combined.json
