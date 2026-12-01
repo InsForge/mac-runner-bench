@@ -25,6 +25,21 @@ jobs:
       RUNNER_LABEL: ${{ matrix.runner }}
       GH_TOKEN: ${{ github.token }}
     steps:
+      - name: Start probe
+        run: |
+          set +e
+          now=$(date +%s); echo "now_utc: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          bt=$(sysctl -n kern.boottime | sed -E 's/.*sec = ([0-9]+).*/\1/'); echo "kern.boottime: $(sysctl -n kern.boottime)"
+          echo "UPTIME_SECONDS=$(( now - bt ))"; uptime
+          sysctl hw.model hw.ncpu hw.memsize kern.hv_vmm_present
+          sw_vers; xcodebuild -version
+          system_profiler SPHardwareDataType | grep -E 'Model|Chip|Memory|Cores'
+          df -h /
+          echo "== booted sims =="; xcrun simctl list devices booted
+          echo "== runner process ages =="; ps -axo pid,etime,lstart,comm | grep -iE 'Runner\.(Listener|Worker)|runsvc|launchd$' | grep -v grep | head -8
+          echo "hostname: $(hostname)  user: $(whoami)  home: $HOME"
+          echo "== top procs by etime (oldest user procs) =="; ps -U "$(whoami)" -o etime,comm | sort -r | head -6
+
       - uses: actions/checkout@v4
 
       - name: Inventory
