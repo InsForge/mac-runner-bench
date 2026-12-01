@@ -29,7 +29,7 @@ jobs:
         run: |
           set +e
           now=$(date +%s); echo "now_utc: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          bt=$(sysctl -n kern.boottime | sed -E 's/.*sec = ([0-9]+).*/\1/'); echo "kern.boottime: $(sysctl -n kern.boottime)"
+          bt=$(sysctl -n kern.boottime | sed -E 's/^\{ sec = ([0-9]+).*/\1/'); echo "kern.boottime: $(sysctl -n kern.boottime)"
           echo "UPTIME_SECONDS=$(( now - bt ))"; uptime
           sysctl hw.model hw.ncpu hw.memsize kern.hv_vmm_present
           sw_vers; xcodebuild -version
@@ -45,7 +45,7 @@ jobs:
           set +e
           t0=$(date +%s)
           snap() {
-            now=$(date +%s); bt=$(sysctl -n kern.boottime | sed -E 's/.*sec = ([0-9]+).*/\1/')
+            now=$(date +%s); bt=$(sysctl -n kern.boottime | sed -E 's/^\{ sec = ([0-9]+).*/\1/')
             rj=$(xcrun simctl list runtimes -j 2>/dev/null); dj=$(xcrun simctl list devices -j 2>/dev/null)
             rc=$(echo "$rj" | python3 -c 'import json,sys;print(len(json.load(sys.stdin)["runtimes"]))' 2>/dev/null)
             dc=$(echo "$dj" | python3 -c 'import json,sys;print(sum(len(v) for v in json.load(sys.stdin)["devices"].values()))' 2>/dev/null)
