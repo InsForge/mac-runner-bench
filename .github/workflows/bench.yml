@@ -40,7 +40,24 @@ jobs:
           echo "hostname: $(hostname)  user: $(whoami)  home: $HOME"
           echo "== top procs by etime (oldest user procs) =="; ps -U "$(whoami)" -o etime,comm | sort -r | head -6
 
+      - name: Sim timeline
+        run: |
+          set +e
+          t0=$(date +%s)
+          snap() {
+            now=$(date +%s); bt=$(sysctl -n kern.boottime | sed -E 's/.*sec = ([0-9]+).*/\1/')
+            rj=$(xcrun simctl list runtimes -j 2>/dev/null); dj=$(xcrun simctl list devices -j 2>/dev/null)
+            rc=$(echo "$rj" | python3 -c 'import json,sys;print(len(json.load(sys.stdin)["runtimes"]))' 2>/dev/null)
+            dc=$(echo "$dj" | python3 -c 'import json,sys;print(sum(len(v) for v in json.load(sys.stdin)["devices"].values()))' 2>/dev/null)
+            echo "TL t+$((now-t0))s uptime=$((now-bt))s runtimes=$rc rhash=$(echo "$rj"|shasum|cut -c1-8) devices=$dc dhash=$(echo "$dj"|shasum|cut -c1-8) booted=$(xcrun simctl list devices booted | grep -c Booted) load=$(sysctl -n vm.loadavg)"
+          }
+          snap; for w in 15 30 60 90; do sleep $(( t0 + w - $(date +%s) )); snap; done
+
       - uses: actions/checkout@v4
+
+      - name: xcodebuild -list timing
+        run: |
+          t0=$(date +%s); xcodebuild -list >/dev/null 2>&1; echo "XLIST_SECONDS=$(( $(date +%s) - t0 ))"
 
       - name: Inventory
         run: bash scripts/inventory.sh
