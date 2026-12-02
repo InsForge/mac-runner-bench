@@ -7,8 +7,8 @@ name: canary
 # never a customer's) and promotes the version only if the job passes and the
 # Mac keeps enough free disk.
 #
-# No Mac minutes while nothing waits: the scheduled `gate` job runs on a cheap
-# Linux runner, asks InstaBox (GET /v1/ci/macos-canary, with this run's GitHub
+# No Mac minutes while nothing waits: the scheduled `gate` job runs on an
+# InstaBox Linux runner (instabox-medium), asks InstaBox (GET /v1/ci/macos-canary, with this run's GitHub
 # OIDC token) whether a version waits, and the macOS job runs only if one does.
 # (The InstaBox GitHub App has no Actions write permission, so it cannot
 # dispatch this workflow itself.)
@@ -31,7 +31,7 @@ concurrency:
 
 jobs:
   gate:
-    runs-on: ubuntu-latest
+    runs-on: instabox-medium # CI stays on InstaBox runners (moved off GitHub-hosted, 2026-11-20)
     timeout-minutes: 3
     outputs:
       pending: ${{ steps.ask.outputs.pending }}
