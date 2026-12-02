@@ -1,0 +1,69 @@
+name: canary
+
+# The macos-ci canary's own CI job (InstaBox config key macCICanaryJob:
+# {"repo":"InsForge/mac-runner-bench","workflow":"canary",...}). While a new
+# macos-ci version waits on the canary CI Mac, InstaBox runs this workflow's
+# job on exactly that version (only this workflow's jobs, never a customer's),
+# and promotes the version only if the job passes and the Mac still has the
+# free disk the config asks for. While no version waits, the job runs on the
+# current image: a regular check of the image in use.
+#
+# The workflow name ("canary") is what macCICanaryJob.workflow matches: keep
+# them the same.
+
+on:
+  schedule:
+    - cron: '17 * * * *' # hourly, off the :01/:21 bursts
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: canary
+  cancel-in-progress: false
+
+jobs:
+  canary:
+    runs-on: instabox-macos
+    timeout-minutes: 45
+    env:
+      RUNNER_LABEL: instabox-macos
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Inventory
+        run: bash scripts/inventory.sh
+
+      - name: Disk
+        run: df -h / /System/Volumes/Data 2>/dev/null || df -h /
+
+      - name: Pick and boot an iOS simulator
+        run: |
+          set -euo pipefail
+          read -r SIM_ID SIM_NAME_RAW < <(xcrun simctl list devices available -j | python3 -c '
+          import json, sys, re
+          devs = json.load(sys.stdin)["devices"]
+          ios = sorted((k for k in devs if "iOS" in k),
+                       key=lambda k: [int(x) for x in re.findall(r"\d+", k.split("iOS")[-1])], reverse=True)
+          cands = [(rt, d) for rt in ios for d in devs[rt] if d["name"].startswith("iPhone")]
+          pick = next((c for c in cands if c[1]["name"] == "iPhone 17"), cands[0] if cands else None)
+          if not pick: sys.exit("no iPhone simulator available")
+          rt, d = pick
+          print(d["udid"], d["name"].replace(" ", "_") + "@" + rt.split(".")[-1])
+          ')
+          echo "SIM_ID=$SIM_ID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$SIM_ID" || true
+          xcrun simctl bootstatus "$SIM_ID" -b
+          echo "booted $SIM_NAME_RAW ($SIM_ID)"
+
+      - name: Build and test on the simulator
+        run: |
+          set -uo pipefail
+          SCHEME=$(xcodebuild -list -json 2>/dev/null | python3 -c '
+          import json, sys
+          d = json.load(sys.stdin); s = (d.get("workspace") or d.get("project") or {}).get("schemes", [])
+          print("BenchKit" if "BenchKit" in s else ("BenchKit-Package" if "BenchKit-Package" in s else (s[0] if s else "BenchKit")))')
+          xcodebuild test -scheme "$SCHEME" -destination "id=$SIM_ID" -derivedDataPath DerivedData \
+            CODE_SIGNING_ALLOWED=NO | tail -n 40
+          exit ${PIPESTATUS[0]}
