@@ -1,0 +1,30 @@
+name: layout-probe
+on:
+  push:
+    branches: [layout-probe]
+  workflow_dispatch:
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [instabox-macos, depot-macos-26, blacksmith-6vcpu-macos-26, namespace-profile-test]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - name: layout
+        shell: bash
+        run: |
+          set +e
+          echo "== RUNNER ${{ matrix.runner }}"
+          echo "== HW"; sysctl -n hw.ncpu hw.memsize; system_profiler SPHardwareDataType 2>/dev/null | grep -E 'Model (Name|Identifier)|Chip|Memory'
+          echo "== MOUNT"; mount | head -40
+          echo "== DISKUTIL"; diskutil list 2>/dev/null | grep -E '^/dev|GUID|APFS (Container|Volume)|Apple_APFS|disk image|synthesized|external|internal|virtual' | head -40
+          echo "== DF"; df -h | head -25
+          echo "== XCODES"; ls -d /Applications/Xcode* 2>/dev/null
+          for x in $(ls -d /Applications/Xcode*.app 2>/dev/null | head -3); do echo "XCODE $x -> $(readlink "$x" || echo not-a-link)"; timeout 90 du -sh "$x" 2>/dev/null || echo "du timeout $x"; done
+          echo "== XCODE-SELECT"; xcode-select -p
+          echo "== RUNTIMES"; xcrun simctl runtime list 2>/dev/null | head -60
+          echo "== SIM VOLUMES"; ls -la /Library/Developer/CoreSimulator/Volumes 2>/dev/null | head -30
+          echo "== CRYPTEX"; ls /Library/Developer/CoreSimulator/Cryptex 2>/dev/null | head; ls /System/Volumes/Preboot/Cryptexes 2>/dev/null | head
+          echo "== CACHE DIRS"; ls -la / | head -40; ls /Volumes 2>/dev/null
