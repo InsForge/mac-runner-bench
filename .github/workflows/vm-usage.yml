@@ -1,0 +1,120 @@
+name: vm-usage
+# Measures, inside the job VM, how much of its vCPUs and RAM a job really uses.
+# A sampler runs every 2 s in the background; the summary prints peak/p50 busy cores,
+# peak used memory and the lowest free %. Workloads: idle (sleep 60), build (ios-build.yml's
+# build-for-testing + swift test), build+sim (ios-sim.yml's simulator boot, build, test, swift test).
+on:
+  workflow_dispatch:
+    inputs:
+      workload:
+        description: "idle | build | build+sim"
+        type: choice
+        options: [idle, build, build+sim]
+        default: build
+      runner:
+        description: "runs-on label to measure"
+        type: string
+        default: instabox-macos
+      tuned:
+        description: "First apply PR #5220's image tuning at runtime (Spotlight, software update, media/App Store agents off), wait 30 s"
+        type: boolean
+        default: false
+jobs:
+  usage:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: apply #5220 tuning at runtime
+        if: ${{ inputs.tuned }}
+        run: |
+          sudo mdutil -a -i off || true
+          sudo defaults write /Library/Preferences/com.apple.SpotlightServer.plist ExternalVolumesIgnore -bool true || true
+          sudo softwareupdate --schedule off || true
+          sudo defaults write /Library/Preferences/com.apple.SoftwareUpdate AutomaticCheckEnabled -bool false || true
+          sudo defaults write /Library/Preferences/com.apple.SoftwareUpdate AutomaticDownload -bool false || true
+          uid=$(id -u)
+          for label in com.apple.amsengagementd com.apple.mediaanalysisd com.apple.photoanalysisd; do
+            sudo launchctl disable "gui/$uid/$label" || true
+            launchctl bootout "gui/$uid/$label" 2>/dev/null || true
+          done
+          mdutil -s / | tail -1
+          sleep 30
+      - name: start sampler
+        run: |
+          set -euo pipefail
+          NCPU=$(sysctl -n hw.ncpu); MEM=$(sysctl -n hw.memsize)
+          echo "VM ncpu=$NCPU memsize_GiB=$(( MEM / 1073741824 ))"
+          { echo "NCPU=$NCPU"; echo "MEMBYTES=$MEM"; echo "SAMPLES=$RUNNER_TEMP/samples.csv"; } >> "$GITHUB_ENV"
+          cat > "$RUNNER_TEMP/sampler.sh" <<'EOF'
+          #!/bin/bash
+          out=$1
+          while :; do
+            idle=$(top -l 2 -n 0 -s 1 | grep 'CPU usage' | tail -1 | sed -E 's/.* ([0-9.]+)% idle.*/\1/')
+            free=$(memory_pressure -Q 2>/dev/null | sed -nE 's/.*free percentage: ([0-9]+)%.*/\1/p')
+            vs=$(vm_stat)
+            ps=$(echo "$vs" | sed -nE 's/.*page size of ([0-9]+) bytes.*/\1/p')
+            pg(){ echo "$vs" | awk -v k="$1" 'index($0,k)==1 {gsub("\\.","",$NF); print $NF}'; }
+            act=$(pg "Pages active:"); wired=$(pg "Pages wired down:"); comp=$(pg "Pages occupied by compressor:")
+            used=$(( (act + wired + comp) * ps ))
+            echo "$(date +%s),$idle,$free,$used" >> "$out"
+            sleep 1
+          done
+          EOF
+          chmod +x "$RUNNER_TEMP/sampler.sh"
+          nohup "$RUNNER_TEMP/sampler.sh" "$RUNNER_TEMP/samples.csv" >/dev/null 2>&1 &
+          echo "SAMPLER_PID=$!" >> "$GITHUB_ENV"
+          echo "START=$(date +%s)" >> "$GITHUB_ENV"
+      - name: workload idle
+        if: ${{ inputs.workload == 'idle' }}
+        run: sleep 60
+      - name: simulator boot
+        if: ${{ inputs.workload == 'build+sim' }}
+        run: |
+          set -euo pipefail
+          UDID=$(xcrun simctl list devices available | grep -m1 -E "iPhone" | grep -oE "[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}")
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+      - name: xcodebuild build-for-testing
+        if: ${{ inputs.workload != 'idle' }}
+        working-directory: ios/SimApp
+        run: |
+          set -euo pipefail
+          xcodebuild -project SimApp.xcodeproj -scheme SimApp \
+            -destination "generic/platform=iOS Simulator" \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" build-for-testing 2>&1 | grep -E "error:|BUILD|TEST BUILD" | tail -n 5
+      - name: xcodebuild test-without-building on the simulator
+        if: ${{ inputs.workload == 'build+sim' }}
+        working-directory: ios/SimApp
+        run: |
+          set -euo pipefail
+          xcodebuild -project SimApp.xcodeproj -scheme SimApp \
+            -destination "platform=iOS Simulator,id=$UDID" \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" test-without-building 2>&1 | grep -E "Executed|error:|\*\*" | tail -n 5
+      - name: swift test
+        if: ${{ inputs.workload != 'idle' }}
+        working-directory: ios/SimCore
+        run: swift test 2>&1 | tail -n 3
+      - name: summary
+        if: always()
+        run: |
+          kill "$SAMPLER_PID" 2>/dev/null || true
+          dur=$(( $(date +%s) - START ))
+          /usr/bin/python3 - "$SAMPLES" "$NCPU" "$MEMBYTES" "$dur" "${{ inputs.workload }}" "${{ inputs.tuned }}" <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import sys, statistics
+          f, ncpu, mem, dur, wl, tuned = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4]), sys.argv[5], sys.argv[6]
+          rows = []
+          for line in open(f):
+              p = line.strip().split(",")
+              try: rows.append((float(p[1]), int(p[2]) if p[2] else None, int(p[3])))
+              except Exception: pass
+          busy = [ncpu * (1 - r[0] / 100) for r in rows]
+          frees = [r[1] for r in rows if r[1] is not None]
+          used = [r[2] / 2**30 for r in rows]
+          def pct(a, q): s = sorted(a); return s[min(len(s) - 1, int(q * len(s)))] if s else float("nan")
+          print(f"VMUSAGE workload={wl} tuned={tuned} ncpu={ncpu} mem_GiB={mem/2**30:.1f} samples={len(rows)} dur_s={dur} "
+                f"busy_cores_peak={max(busy, default=0):.1f} busy_cores_p50={pct(busy, .5):.1f} busy_cores_p90={pct(busy, .9):.1f} "
+                f"used_GiB_peak={max(used, default=0):.1f} used_GiB_p50={pct(used, .5):.1f} min_free_pct={min(frees, default=-1)}")
+          PY
+          xcrun simctl shutdown "${UDID:-none}" 2>/dev/null || true
