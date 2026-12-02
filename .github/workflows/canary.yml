@@ -1,0 +1,94 @@
+name: canary
+
+# The macos-ci canary's own CI job (InstaBox config key macCICanaryJob:
+# {"repo":"InsForge/mac-runner-bench","repoId":"...","workflow":"canary",...}).
+# When a new macos-ci version waits on the canary CI Mac, InstaBox creates this
+# workflow's macOS job box from exactly that version (only this workflow's jobs,
+# never a customer's) and promotes the version only if the job passes and the
+# Mac keeps enough free disk.
+#
+# No Mac minutes while nothing waits: the scheduled `gate` job runs on an
+# InstaBox Linux runner (instabox-medium), asks InstaBox (GET /v1/ci/macos-canary, with this run's GitHub
+# OIDC token) whether a version waits, and the macOS job runs only if one does.
+# (The InstaBox GitHub App has no Actions write permission, so it cannot
+# dispatch this workflow itself.)
+#
+# The workflow name ("canary") and file (.github/workflows/canary.yml) are what
+# macCICanaryJob.workflow / workflowFile match: keep them the same.
+
+on:
+  schedule:
+    - cron: '7,37 * * * *' # every 30 min, off the :01/:21 bursts
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write # the gate's OIDC token (audience instabox-macos-canary)
+
+concurrency:
+  group: canary
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    runs-on: instabox-medium # CI stays on InstaBox runners (moved off GitHub-hosted, 2026-11-20)
+    timeout-minutes: 3
+    outputs:
+      pending: ${{ steps.ask.outputs.pending }}
+    steps:
+      - id: ask
+        env:
+          INSTABOX_API: https://api.instabox.sh
+        run: |
+          set -euo pipefail
+          tok=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=instabox-macos-canary" | jq -r .value)
+          out=$(curl -fsS -H "Authorization: Bearer $tok" "$INSTABOX_API/v1/ci/macos-canary" || echo '{"pending":false}')
+          echo "$out"
+          echo "pending=$(echo "$out" | jq -r '.pending // false')" >> "$GITHUB_OUTPUT"
+
+  canary:
+    needs: gate
+    if: needs.gate.outputs.pending == 'true'
+    runs-on: instabox-macos
+    timeout-minutes: 45
+    env:
+      RUNNER_LABEL: instabox-macos
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Inventory
+        run: bash scripts/inventory.sh
+
+      - name: Disk
+        run: df -h / /System/Volumes/Data 2>/dev/null || df -h /
+
+      - name: Pick and boot an iOS simulator
+        run: |
+          set -euo pipefail
+          read -r SIM_ID SIM_NAME_RAW < <(xcrun simctl list devices available -j | python3 -c '
+          import json, sys, re
+          devs = json.load(sys.stdin)["devices"]
+          ios = sorted((k for k in devs if "iOS" in k),
+                       key=lambda k: [int(x) for x in re.findall(r"\d+", k.split("iOS")[-1])], reverse=True)
+          cands = [(rt, d) for rt in ios for d in devs[rt] if d["name"].startswith("iPhone")]
+          pick = next((c for c in cands if c[1]["name"] == "iPhone 17"), cands[0] if cands else None)
+          if not pick: sys.exit("no iPhone simulator available")
+          rt, d = pick
+          print(d["udid"], d["name"].replace(" ", "_") + "@" + rt.split(".")[-1])
+          ')
+          echo "SIM_ID=$SIM_ID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$SIM_ID" || true
+          xcrun simctl bootstatus "$SIM_ID" -b
+          echo "booted $SIM_NAME_RAW ($SIM_ID)"
+
+      - name: Build and test on the simulator
+        run: |
+          set -uo pipefail
+          SCHEME=$(xcodebuild -list -json 2>/dev/null | python3 -c '
+          import json, sys
+          d = json.load(sys.stdin); s = (d.get("workspace") or d.get("project") or {}).get("schemes", [])
+          print("BenchKit" if "BenchKit" in s else ("BenchKit-Package" if "BenchKit-Package" in s else (s[0] if s else "BenchKit")))')
+          xcodebuild test -scheme "$SCHEME" -destination "id=$SIM_ID" -derivedDataPath DerivedData \
+            CODE_SIGNING_ALLOWED=NO | tail -n 40
+          exit ${PIPESTATUS[0]}
