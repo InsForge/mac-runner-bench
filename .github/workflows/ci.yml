@@ -1,0 +1,9 @@
+name: ci
+on:
+  push:
+    branches: [ci-refused-clip]
+jobs:
+  build:
+    runs-on: instabox-bogus
+    steps:
+      - run: echo "built on $(uname -sm)"
