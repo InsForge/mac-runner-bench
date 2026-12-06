@@ -7,6 +7,6 @@ on:
     branches: [refused-check-proof]
 jobs:
   bogus:
-    runs-on: instabox-bogus
+    runs-on: instabox-medium
     steps:
       - run: echo "never runs"
