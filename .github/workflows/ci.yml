@@ -4,6 +4,6 @@ on:
     branches: [ci-refused-clip]
 jobs:
   build:
-    runs-on: instabox-bogus
+    runs-on: instabox-medium
     steps:
       - run: echo "built on $(uname -sm)"
