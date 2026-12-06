@@ -4,4 +4,4 @@ jobs:
   proof:
     runs-on: instabox-small
     steps:
-      - run: echo "should never run: the staff test hook fails this job at start"
+      - run: echo "this should never run, the staff test hook fails the job at start"
