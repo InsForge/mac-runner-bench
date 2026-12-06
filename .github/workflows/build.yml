@@ -6,4 +6,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sw_vers
-      - run: xcodebuild -version || swift --version
+      - run: xcodebuild -version
