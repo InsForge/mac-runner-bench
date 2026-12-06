@@ -1,0 +1,12 @@
+# Throwaway: proves instabox's refused-job check (githubRefusedJobNotice).
+# A job with an unknown instabox label is refused at its webhook; instabox
+# posts a failed "instabox" check on this commit. Delete the branch after.
+name: refused-check-proof
+on:
+  push:
+    branches: [refused-check-proof]
+jobs:
+  bogus:
+    runs-on: instabox-bogus
+    steps:
+      - run: echo "never runs"
