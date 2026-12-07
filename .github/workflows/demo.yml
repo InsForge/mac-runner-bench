@@ -28,19 +28,20 @@ jobs:
   platforms:
     if: inputs.mode == 'platforms'
     runs-on: instabox-macos-large
-    timeout-minutes: 18
+    timeout-minutes: 9
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
       - uses: actions/checkout@v4
-      - name: Download the tvOS runtime (measured, 9 min cap)
+      - name: Download the tvOS runtime (measured, 3 min cap)
         continue-on-error: true
-        run: bash scripts/demo/tvos_download.sh 540
+        run: bash scripts/demo/tvos_download.sh 180
       - name: iPhone, iPad, Apple TV at once, real screens
+        timeout-minutes: 3
         run: bash scripts/demo/platforms.sh
       - name: CarPlay probe
         continue-on-error: true
-        timeout-minutes: 3
+        timeout-minutes: 2
         run: bash scripts/demo/carplay_probe.sh
       - uses: actions/upload-artifact@v4
         if: always()
