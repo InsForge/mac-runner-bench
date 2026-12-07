@@ -15,11 +15,26 @@ name: canary
 #
 # The workflow name ("canary") and file (.github/workflows/canary.yml) are what
 # macCICanaryJob.workflow / workflowFile match: keep them the same.
+#
+# Besides building and testing, the macOS job checks what customers' suites lean on and
+# a build-and-unit-test run does not touch: audio output (afplay; iOS Simulator UI tests
+# hang without it), WebKit (a WKWebView load, which needs WebKit's GPU process) and a
+# one-app XCUITest run. Each check is its own step and prints "<CHECK>: PASS" or
+# "<CHECK>: FAIL" lines, also collected in the run's summary.
+#
+# A dispatch (by hand, any branch) skips the gate and always runs the macOS job, on the
+# runners input (default: both sizes). On a branch other than main it runs on the tip
+# version: InstaBox gives the version under test only to this workflow on main.
 
 on:
   schedule:
     - cron: '7,37 * * * *' # every 30 min, off the :01/:21 bursts
   workflow_dispatch:
+    inputs:
+      runners:
+        description: 'JSON list of runs-on labels for the macOS job'
+        type: string
+        default: '["instabox-macos","instabox-macos-large"]'
 
 permissions:
   contents: read
@@ -31,6 +46,7 @@ concurrency:
 
 jobs:
   gate:
+    if: github.event_name == 'schedule'
     runs-on: instabox-medium # CI stays on InstaBox runners (moved off GitHub-hosted, 2026-11-20)
     timeout-minutes: 3
     outputs:
@@ -53,22 +69,82 @@ jobs:
           echo "pending=$pending" >> "$GITHUB_OUTPUT"
 
   canary:
+    name: canary (${{ matrix.runner }})
     needs: gate
-    if: needs.gate.outputs.pending == 'true'
-    runs-on: instabox-macos
+    # !cancelled(): a dispatch skips the gate, and a skipped need would skip this job too.
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || needs.gate.outputs.pending == 'true') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(inputs.runners || '["instabox-macos","instabox-macos-large"]') }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     env:
-      RUNNER_LABEL: instabox-macos
+      RUNNER_LABEL: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
 
       - name: Inventory
+        timeout-minutes: 3
         run: bash scripts/inventory.sh
 
       - name: Disk
+        timeout-minutes: 1
         run: df -h / /System/Volumes/Data 2>/dev/null || df -h /
 
+      # Known to fail until instabox#5801 (the macOS VM's audio device) is deployed: afplay
+      # hangs. continue-on-error keeps the canary's verdict on everything else meanwhile.
+      # Remove continue-on-error once #5801 is live and this step passes.
+      - name: Audio output (known failing, instabox#5801)
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          set -uo pipefail
+          sp=$(scripts/timeout.pl 30 system_profiler SPAudioDataType 2>&1)
+          echo "$sp"
+          if echo "$sp" | grep -q "Default Output Device: Yes"; then dev=PASS; else dev=FAIL; fi
+          echo "AUDIO output device: $dev"
+          t0=$SECONDS
+          scripts/timeout.pl 10 afplay /System/Library/Sounds/Ping.aiff; rc=$?
+          dt=$((SECONDS - t0))
+          case $rc in
+            0) play=PASS; why="returned in ${dt} s" ;;
+            124) play=FAIL; why="hung, killed after 10 s" ;;
+            *) play=FAIL; why="exit $rc after ${dt} s" ;;
+          esac
+          echo "AUDIO afplay: $play ($why)"
+          if [ "$dev" = PASS ] && [ "$play" = PASS ]; then res=PASS; else res=FAIL; fi
+          if [ "$res" = FAIL ]; then
+            echo "--- diagnostics"
+            pgrep -lf coreaudiod || echo "no coreaudiod"
+            ioreg -l -w0 | grep -iE '"IOAudio|VirtIO.*(Sound|Audio)' | head -10 || true
+            scripts/timeout.pl 20 log show --last 2m --style compact \
+              --predicate 'process == "coreaudiod" AND messageType >= 16' 2>/dev/null | tail -15 || true
+          fi
+          echo "AUDIO: $res (device $dev, afplay $play: $why)$([ "$res" = FAIL ] && echo ' [known: instabox#5801]')"
+          echo "- audio: $res (device $dev, afplay $why)" >> "$GITHUB_STEP_SUMMARY"
+          [ "$res" = PASS ]
+
+      - name: WebKit (WKWebView load, GPU process)
+        timeout-minutes: 4
+        run: |
+          set -uo pipefail
+          t0=$SECONDS
+          scripts/timeout.pl 150 xcrun swiftc -O -o "$RUNNER_TEMP/webkit-smoke" scripts/webkit-smoke.swift; rc=$?
+          echo "compiled in $((SECONDS - t0)) s (exit $rc)"
+          if [ $rc = 0 ]; then
+            t0=$SECONDS
+            scripts/timeout.pl 60 "$RUNNER_TEMP/webkit-smoke"; rc=$?
+            [ $rc = 124 ] && echo "WEBKIT: FAIL (hung, killed after 60 s)"
+            dt="ran in $((SECONDS - t0)) s"
+          else
+            echo "WEBKIT: FAIL (compile exit $rc)"; dt="did not compile"
+          fi
+          echo "- webkit: $([ $rc = 0 ] && echo PASS || echo FAIL) ($dt)" >> "$GITHUB_STEP_SUMMARY"
+          exit $rc
+
       - name: Pick and boot an iOS simulator
+        timeout-minutes: 10
         run: |
           set -euo pipefail
           read -r SIM_ID SIM_NAME_RAW < <(xcrun simctl list devices available -j | python3 -c '
@@ -83,11 +159,13 @@ jobs:
           print(d["udid"], d["name"].replace(" ", "_") + "@" + rt.split(".")[-1])
           ')
           echo "SIM_ID=$SIM_ID" >> "$GITHUB_ENV"
+          t0=$SECONDS
           xcrun simctl boot "$SIM_ID" || true
           xcrun simctl bootstatus "$SIM_ID" -b
-          echo "booted $SIM_NAME_RAW ($SIM_ID)"
+          echo "booted $SIM_NAME_RAW ($SIM_ID) in $((SECONDS - t0)) s"
 
       - name: Build and test on the simulator
+        timeout-minutes: 20
         run: |
           set -uo pipefail
           SCHEME=$(xcodebuild -list -json 2>/dev/null | python3 -c '
@@ -97,3 +175,29 @@ jobs:
           xcodebuild test -scheme "$SCHEME" -destination "id=$SIM_ID" -derivedDataPath DerivedData \
             CODE_SIGNING_ALLOWED=NO | tail -n 40
           exit ${PIPESTATUS[0]}
+
+      # A customer-shaped UI test: ios/SimApp's SimAppUITests (scheme SimAppUITests), one
+      # XCUITest that launches the app and taps (must pass), one that plays a system sound in
+      # the simulator (reported; it fails the step only once audio is fixed, see below).
+      - name: UI test smoke (XCUITest on the simulator)
+        timeout-minutes: 15
+        working-directory: ios/SimApp
+        run: |
+          set -uo pipefail
+          log="$RUNNER_TEMP/uitest.log"
+          t0=$SECONDS
+          ../../scripts/timeout.pl 840 xcodebuild test -project SimApp.xcodeproj -scheme SimAppUITests \
+            -destination "id=$SIM_ID" -derivedDataPath "$RUNNER_TEMP/DerivedData-ui" \
+            CODE_SIGNING_ALLOWED=NO > "$log" 2>&1; rc=$?
+          dt=$((SECONDS - t0))
+          grep -E "[Tt]est [Cc]ase .*(passed|failed)|error:|\*\* TEST|Testing (started|failed)" "$log" | tail -30
+          [ $rc = 0 ] || tail -n 40 "$log"
+          [ $rc = 124 ] && echo "xcodebuild hung, killed after 840 s"
+          res() { grep -qE "$1.*passed" "$log" && echo PASS || echo FAIL; }
+          launch=$(res testLaunchAndTap); sound=$(res testPlaySystemSound)
+          echo "UITEST launch+tap: $launch"
+          echo "UITEST sim system sound: $sound$([ "$sound" = FAIL ] && echo ' (reported only for now; see instabox#5801)')"
+          echo "UITEST: $launch (xcodebuild exit $rc in ${dt} s)"
+          echo "- ui test launch+tap: $launch (xcodebuild exit $rc in ${dt} s)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- ui test sim sound: $sound (reported only)" >> "$GITHUB_STEP_SUMMARY"
+          [ "$launch" = PASS ]
