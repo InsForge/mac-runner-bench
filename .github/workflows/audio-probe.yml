@@ -1,0 +1,39 @@
+name: audio-probe
+# Does audio output work inside the job VM? A UI test's preflight (and the simulator's audio)
+# needs `afplay` to return. Prints the VM's audio devices, then plays a 1 s system sound with a
+# 20 s limit, before and after a coreaudiod restart.
+on:
+  push:
+    branches: [audio-probe]
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: "runs-on label"
+        type: string
+        default: instabox-macos
+jobs:
+  probe:
+    runs-on: ${{ inputs.runner || 'instabox-macos' }}
+    timeout-minutes: 15
+    steps:
+      - name: audio devices
+        run: |
+          sw_vers; uname -m
+          system_profiler SPAudioDataType || true
+          ioreg -l -w0 | grep -iE '"IOAudio|virtio.*sound|VirtIO.*Audio|AppleVirtIO' | head -20 || true
+          pgrep -lf coreaudiod || echo "no coreaudiod"
+      - name: afplay (20 s limit)
+        run: |
+          play() {
+            t0=$(date +%s)
+            afplay /System/Library/Sounds/Ping.aiff & p=$!
+            for _ in $(seq 1 20); do kill -0 $p 2>/dev/null || break; sleep 1; done
+            if kill -0 $p 2>/dev/null; then kill -9 $p; echo "afplay ($1): HUNG > 20 s"; return 1; fi
+            wait $p; echo "afplay ($1): rc=$? in $(( $(date +%s) - t0 )) s"
+          }
+          r1=0; play first || r1=1
+          sudo killall coreaudiod || true; sleep 3
+          r2=0; play "after coreaudiod restart" || r2=1
+          log show --last 3m --style compact --predicate 'process == "coreaudiod" AND messageType >= 16' 2>/dev/null | tail -40 || true
+          echo "RESULT first=$([ $r1 = 0 ] && echo ok || echo hung) restart=$([ $r2 = 0 ] && echo ok || echo hung)"
+          [ $r1 = 0 ] && [ $r2 = 0 ]
