@@ -23,7 +23,7 @@ name: canary
 # "<CHECK>: FAIL" lines, also collected in the run's summary.
 #
 # A dispatch (by hand, any branch) skips the gate and always runs the macOS job, on the
-# runners input (default: instabox-macos; add instabox-macos-large once that label is open). On a branch other than main it runs on the tip
+# runners input (default: both sizes). On a branch other than main it runs on the tip
 # version: InstaBox gives the version under test only to this workflow on main.
 
 on:
@@ -34,7 +34,7 @@ on:
       runners:
         description: 'JSON list of runs-on labels for the macOS job'
         type: string
-        default: '["instabox-macos"]'
+        default: '["instabox-macos","instabox-macos-large"]'
 
 permissions:
   contents: read
@@ -76,7 +76,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: ${{ fromJSON(inputs.runners || '["instabox-macos"]') }}
+        runner: ${{ fromJSON(inputs.runners || '["instabox-macos","instabox-macos-large"]') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     env:
