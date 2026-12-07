@@ -19,6 +19,7 @@ let menu: [Drink] = [
     Drink(id: "lemonade", name: "Lemonade", symbol: "sun.max.fill", tint: .yellow, price: 3.75),
     Drink(id: "cocoa", name: "Hot Cocoa", symbol: "heart.fill", tint: .purple, price: 4.0),
     Drink(id: "tea", name: "Earl Grey", symbol: "sparkles", tint: .teal, price: 3.25),
+    Drink(id: "horchata", name: "Horchata", symbol: "star.fill", tint: .mint, price: 4.5),
 ]
 
 @Observable final class Order {
