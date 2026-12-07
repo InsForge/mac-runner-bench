@@ -5,7 +5,7 @@ name: demo-ios
 on:
   push:
     branches: [demo-ios]
-    paths: ['ios/DemoApp/**', '.github/workflows/demo.yml']
+    paths: ['ios/DemoApp/**', 'scripts/demo/**', '.github/workflows/demo.yml']
   workflow_dispatch:
     inputs:
       mode:
@@ -18,7 +18,7 @@ permissions:
 
 jobs:
   probe:
-    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'probe'
+    if: inputs.mode == 'probe' || contains(github.event.head_commit.message, '[probe]')
     runs-on: instabox-macos
     timeout-minutes: 8
     steps:
@@ -27,7 +27,7 @@ jobs:
 
   ios:
     name: ios (${{ matrix.device }}, iOS ${{ matrix.os }})
-    if: github.event_name == 'push' || inputs.mode == 'live' || inputs.mode == 'fanout'
+    if: inputs.mode == 'live' || inputs.mode == 'fanout' || (github.event_name == 'push' && !contains(github.event.head_commit.message, '[probe]'))
     strategy:
       fail-fast: false
       matrix:
