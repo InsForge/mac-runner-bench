@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'live | fanout | probe'
+        description: 'live | fanout | probe | platforms'
         required: true
         default: live
 
@@ -25,15 +25,40 @@ jobs:
       - uses: actions/checkout@v4
       - run: bash scripts/demo/probe.sh
 
+  platforms:
+    if: inputs.mode == 'platforms'
+    runs-on: instabox-macos-large
+    timeout-minutes: 18
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download the tvOS runtime (measured, 9 min cap)
+        continue-on-error: true
+        run: bash scripts/demo/tvos_download.sh 540
+      - name: iPhone, iPad, Apple TV at once, real screens
+        run: bash scripts/demo/platforms.sh
+      - name: CarPlay probe
+        continue-on-error: true
+        timeout-minutes: 3
+        run: bash scripts/demo/carplay_probe.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: platforms
+          path: rec/
+
   ios:
     name: ios (${{ matrix.device }}, iOS ${{ matrix.os }})
     if: inputs.mode == 'live' || inputs.mode == 'fanout' || (github.event_name == 'push' && !contains(github.event.head_commit.message, '[probe]'))
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON((github.event_name == 'workflow_dispatch' && inputs.mode == 'fanout') && '[{"device":"iPhone 17 Pro","os":"26.5"}]' || '[{"device":"iPhone 17 Pro","os":"26.5"}]') }}
+        include: ${{ fromJSON(inputs.mode == 'fanout' && '[{"device":"iPhone 17 Pro","os":"26.5","xcode":"26.6"},{"device":"iPhone Air","os":"26.5","xcode":"26.6"},{"device":"iPhone 17","os":"26.5","xcode":"26.6"},{"device":"iPhone 18 Pro","os":"27.2","xcode":"27.2"},{"device":"iPhone 18 Pro Max","os":"27.2","xcode":"27.2"},{"device":"iPhone 17e","os":"27.2","xcode":"27.2"}]' || '[{"device":"iPhone 17 Pro","os":"26.5","xcode":"26.6"}]') }}
     runs-on: instabox-macos
     timeout-minutes: 15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
     steps:
       - uses: actions/checkout@v4
 
