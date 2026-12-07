@@ -1,0 +1,77 @@
+name: demo-ios
+
+# Real recordings for the Mac CI launch clips: a SwiftUI app's UI test run on
+# an iOS simulator inside an instabox-macos job, recorded with simctl.
+on:
+  push:
+    branches: [demo-ios]
+    paths: ['ios/DemoApp/**', '.github/workflows/demo.yml']
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'live | fanout | probe'
+        required: true
+        default: live
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'probe'
+    runs-on: instabox-macos
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/demo/probe.sh
+
+  ios:
+    name: ios (${{ matrix.device }}, iOS ${{ matrix.os }})
+    if: github.event_name == 'push' || inputs.mode == 'live' || inputs.mode == 'fanout'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON((github.event_name == 'workflow_dispatch' && inputs.mode == 'fanout') && '[{"device":"iPhone 17 Pro","os":"26.5"}]' || '[{"device":"iPhone 17 Pro","os":"26.5"}]') }}
+    runs-on: instabox-macos
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Boot ${{ matrix.device }}
+        run: |
+          set -euo pipefail
+          SIM_ID=$(python3 scripts/demo/pick_sim.py "${{ matrix.device }}" "iOS-${{ matrix.os }}" || python3 scripts/demo/pick_sim.py "${{ matrix.device }}")
+          echo "SIM_ID=$SIM_ID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$SIM_ID" || true
+          xcrun simctl bootstatus "$SIM_ID" -b
+          xcrun simctl ui "$SIM_ID" appearance light || true
+          xcrun simctl status_bar "$SIM_ID" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4 || true
+
+      - name: Build for testing
+        working-directory: ios/DemoApp
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing -project DemoApp.xcodeproj -scheme DemoApp \
+            -destination "id=$SIM_ID" -derivedDataPath DerivedData CODE_SIGNING_ALLOWED=NO -quiet
+
+      - name: UI test, recorded
+        working-directory: ios/DemoApp
+        run: |
+          set -uo pipefail
+          xcrun simctl io "$SIM_ID" recordVideo --codec=h264 --force sim.mp4 &
+          REC=$!
+          sleep 2
+          xcodebuild test-without-building -project DemoApp.xcodeproj -scheme DemoApp \
+            -destination "id=$SIM_ID" -derivedDataPath DerivedData 2>&1 | grep -E 'Test (Case|Suite)|passed|failed|error' | tail -n 20
+          rc=${PIPESTATUS[0]}
+          sleep 1
+          kill -INT $REC; wait $REC || true
+          ls -la sim.mp4
+          exit $rc
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sim-${{ matrix.device }}-${{ matrix.os }}
+          path: ios/DemoApp/sim.mp4
+          if-no-files-found: warn
