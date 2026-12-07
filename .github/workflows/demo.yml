@@ -54,7 +54,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(inputs.mode == 'fanout' && '[{"device":"iPhone 17 Pro","os":"26.5","xcode":"26.6"},{"device":"iPhone Air","os":"26.5","xcode":"26.6"},{"device":"iPhone 17","os":"26.5","xcode":"26.6"},{"device":"iPhone 18 Pro","os":"27.2","xcode":"27.2"},{"device":"iPhone 18 Pro Max","os":"27.2","xcode":"27.2"},{"device":"iPhone 17e","os":"27.2","xcode":"27.2"}]' || '[{"device":"iPhone 17 Pro","os":"26.5","xcode":"26.6"}]') }}
+        include: ${{ fromJSON(inputs.mode == 'fanout' && '[{"device":"iPhone 17 Pro","os":"26.5","xcode":"26.6"},{"device":"iPhone Air","os":"26.5","xcode":"26.6"},{"device":"iPhone 17","os":"26.5","xcode":"26.6"},{"device":"iPhone 18 Pro Max","os":"27.2","xcode":"27.2"},{"device":"iPhone 17e","os":"27.2","xcode":"27.2"}]' || '[{"device":"iPhone 17 Pro","os":"26.5","xcode":"26.6"}]') }}
     runs-on: instabox-macos
     timeout-minutes: 15
     env:
