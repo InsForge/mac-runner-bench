@@ -99,7 +99,7 @@ jobs:
         continue-on-error: true
         timeout-minutes: 2
         run: |
-          set -uo pipefail
+          set +e -uo pipefail # +e: the default shell is bash -e; each check reports, then decides
           sp=$(scripts/timeout.pl 30 system_profiler SPAudioDataType 2>&1)
           echo "$sp"
           if echo "$sp" | grep -q "Default Output Device: Yes"; then dev=PASS; else dev=FAIL; fi
@@ -128,7 +128,7 @@ jobs:
       - name: WebKit (WKWebView load, GPU process)
         timeout-minutes: 4
         run: |
-          set -uo pipefail
+          set +e -uo pipefail # +e: the default shell is bash -e; each check reports, then decides
           t0=$SECONDS
           scripts/timeout.pl 150 xcrun swiftc -O -o "$RUNNER_TEMP/webkit-smoke" scripts/webkit-smoke.swift; rc=$?
           echo "compiled in $((SECONDS - t0)) s (exit $rc)"
@@ -183,7 +183,7 @@ jobs:
         timeout-minutes: 15
         working-directory: ios/SimApp
         run: |
-          set -uo pipefail
+          set +e -uo pipefail # +e: the default shell is bash -e; each check reports, then decides
           log="$RUNNER_TEMP/uitest.log"
           t0=$SECONDS
           ../../scripts/timeout.pl 840 xcodebuild test -project SimApp.xcodeproj -scheme SimAppUITests \
