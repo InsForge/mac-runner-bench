@@ -34,7 +34,7 @@ on:
       runners:
         description: 'JSON list of runs-on labels for the macOS job'
         type: string
-        default: '["instabox-macos","instabox-macos-large"]'
+        default: '["instabox-macos"]'
 
 permissions:
   contents: read
@@ -76,7 +76,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: ${{ fromJSON(inputs.runners || '["instabox-macos","instabox-macos-large"]') }}
+        runner: ${{ fromJSON(inputs.runners || '["instabox-macos"]') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     env:
