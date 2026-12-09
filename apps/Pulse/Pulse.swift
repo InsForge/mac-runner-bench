@@ -32,7 +32,7 @@ struct PulseView: View {
         TimelineView(.animation) { ctx in
             let t = ctx.date.timeIntervalSince(start)
             ZStack {
-                LinearGradient(colors: [hue(t * 0.08), hue(t * 0.08 + 0.35)],
+                LinearGradient(colors: [hue(t * 0.12), hue(t * 0.12 + 0.35)],
                                startPoint: .topLeading, endPoint: .bottomTrailing)
                     .ignoresSafeArea()
                 ForEach(0..<3) { i in
