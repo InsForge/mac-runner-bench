@@ -1,0 +1,28 @@
+name: apple-platforms
+
+# Mac CI demo: on a push to this branch, an instabox-macos job builds a tiny
+# SwiftUI app for each Apple platform the image has, runs it in its simulator
+# and records the real screen. Demo branch only: never merged to main.
+on:
+  push:
+    branches: [demo/apple-platforms]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    if: contains(github.event.head_commit.message, '[probe]')
+    runs-on: instabox-macos
+    timeout-minutes: 9
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/apple/probe.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: probe
+          path: rec/
+          if-no-files-found: warn
