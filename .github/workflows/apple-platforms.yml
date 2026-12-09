@@ -1,8 +1,8 @@
 name: apple-platforms
 
-# Mac CI demo: on a push to this branch, an instabox-macos job builds a tiny
-# SwiftUI app for each Apple platform the image has, runs it in its simulator
-# and records the real screen. Demo branch only: never merged to main.
+# Mac CI demo: on a push to this branch, an instabox-macos job builds one tiny
+# SwiftUI app (apps/Pulse) for iPhone, iPad and Apple TV, runs it in each
+# simulator and records the real screens. Demo branch only: never merged to main.
 on:
   push:
     branches: [demo/apple-platforms]
@@ -24,5 +24,42 @@ jobs:
         if: always()
         with:
           name: probe
+          path: rec/
+          if-no-files-found: warn
+
+  apple:
+    if: "!contains(github.event.head_commit.message, '[probe]')"
+    runs-on: instabox-macos
+    timeout-minutes: 12
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch the tvOS simulator
+        run: nohup bash -c 'xcodebuild -downloadPlatform tvOS > tvos-dl.log 2>&1; echo; echo __FETCHED__ >> tvos-dl.log' >/dev/null 2>&1 &
+      - name: Build Pulse for iOS and tvOS
+        run: |
+          SHA=$(git rev-parse --short HEAD)
+          bash scripts/apple/build.sh ios "$SHA" & bash scripts/apple/build.sh tvos "$SHA" & wait
+          test -x build/ios/Pulse.app/Pulse && test -x build/tvos/Pulse.app/Pulse
+      - name: iPhone 17 Pro and iPad Pro
+        run: |
+          bash scripts/apple/run.sh iphone com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro iOS build/ios/Pulse.app 6 SimRuntime.iOS-27-2 & A=$!
+          bash scripts/apple/run.sh ipad "com.apple.CoreSimulator.SimDeviceType.iPad-Pro-13-inch-M5-12GB" iOS build/ios/Pulse.app 6 SimRuntime.iOS-27-2 & B=$!
+          wait $A; wait $B
+      - name: CarPlay
+        continue-on-error: true
+        timeout-minutes: 2
+        run: bash scripts/apple/carplay.sh
+      - name: Apple TV 4K
+        timeout-minutes: 5
+        run: |
+          for i in $(seq 180); do grep -q __FETCHED__ tvos-dl.log 2>/dev/null && break; sleep 1; done
+          tr '\r' '\n' < tvos-dl.log | grep -v '^\s*$' | tail -2
+          bash scripts/apple/run.sh appletv com.apple.CoreSimulator.SimDeviceType.Apple-TV-4K-3rd-generation-1080p tvOS build/tvos/Pulse.app 6
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens
           path: rec/
           if-no-files-found: warn
