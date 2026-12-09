@@ -11,9 +11,11 @@ ID=$(xcrun simctl create "Pulse $TAG" "$DT" "$RT")
 t0=$(date +%s)
 xcrun simctl boot "$ID"; to 150 xcrun simctl bootstatus "$ID" -b >/dev/null
 echo "$TAG booted in $(( $(date +%s) - t0 )) s ($RT)"
-[ "$PLAT" = iOS ] && to 15 xcrun simctl status_bar "$ID" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4 || true
-to 60 xcrun simctl install "$ID" "$APP"
-to 30 xcrun simctl launch "$ID" sh.instabox.demo.pulse
+ts() { echo "$TAG +$(( $(date +%s) - t0 )) s: $*"; }
+ts install; to 150 xcrun simctl install "$ID" "$APP" || { ts "install failed"; to 20 xcrun simctl spawn "$ID" log show --last 3m --style compact --predicate 'process == "installd"' 2>&1 | tail -25; exit 1; }
+ts launch; to 60 xcrun simctl launch "$ID" sh.instabox.demo.pulse
+[ "$PLAT" = iOS ] && { to 30 xcrun simctl status_bar "$ID" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4 || ts "status_bar timed out"; }
+ts recording
 sleep 1.5
 xcrun simctl io "$ID" recordVideo --codec=h264 --force "rec/$TAG.mp4" & REC=$!
 sleep "$SECS"
