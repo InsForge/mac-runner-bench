@@ -13,27 +13,22 @@ struct PulseView: View {
     let sha = (Bundle.main.object(forInfoDictionaryKey: "PulseCommit") as? String) ?? "local"
     let start = Date()
 
-    #if os(watchOS)
-    let big: CGFloat = 30, small: CGFloat = 11, ring: CGFloat = 120
-    #elseif os(tvOS)
-    let big: CGFloat = 120, small: CGFloat = 38, ring: CGFloat = 640
-    #else
-    let big: CGFloat = 64, small: CGFloat = 20, ring: CGFloat = 330
-    #endif
-
     var platform: String {
         #if os(watchOS)
         return "watchOS"
         #elseif os(tvOS)
-        return "tvOS"
+        return "Apple TV"
         #elseif os(visionOS)
         return "visionOS"
         #else
-        return "iOS"
+        return UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"
         #endif
     }
 
     var body: some View {
+        GeometryReader { geo in
+        let ring = min(geo.size.width, geo.size.height) * 0.78
+        let big = ring / 4.2, small = ring / 15
         TimelineView(.animation) { ctx in
             let t = ctx.date.timeIntervalSince(start)
             ZStack {
@@ -61,7 +56,10 @@ struct PulseView: View {
                         .foregroundStyle(.white.opacity(0.9))
                 }
             }
+            .frame(width: geo.size.width, height: geo.size.height)
         }
+        }
+        .ignoresSafeArea()
     }
 
     func hue(_ x: Double) -> Color {
