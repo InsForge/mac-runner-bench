@@ -2,7 +2,8 @@ name: apple-platforms
 
 # Mac CI demo: on a push to this branch, an instabox-macos job builds one tiny
 # SwiftUI app (apps/Pulse) for iPhone, iPad and Apple TV, runs it in each
-# simulator and records the real screens. Demo branch only: never merged to main.
+# simulator and records the real screens. (CarPlay: the image's Simulator.app
+# can't be scripted to attach a CarPlay screen, so scripts/apple/carplay.sh is not run.) Demo branch only: never merged to main.
 on:
   push:
     branches: [demo/apple-platforms]
@@ -47,10 +48,6 @@ jobs:
           bash scripts/apple/run.sh iphone com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro iOS build/ios/Pulse.app 6 SimRuntime.iOS-27-2 & A=$!
           bash scripts/apple/run.sh ipad "com.apple.CoreSimulator.SimDeviceType.iPad-Pro-13-inch-M5-12GB" iOS build/ios/Pulse.app 6 SimRuntime.iOS-27-2 & B=$!
           wait $A; wait $B
-      - name: CarPlay
-        continue-on-error: true
-        timeout-minutes: 2
-        run: bash scripts/apple/carplay.sh
       - name: Apple TV 4K
         timeout-minutes: 5
         run: |
