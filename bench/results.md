@@ -22,7 +22,9 @@ Measured 2026-12-12 in `InsForge/mac-runner-bench`, branch `bench/mac-ci-vs-gith
 
 ## What InstaBox billed
 
-Read from the owning workspace's usage by the Mac CI session on 2026-12-12 (read-only), not measured by this benchmark:
+Read from the owning workspace's usage by the Mac CI session on 2026-12-12 (read-only), not measured by this benchmark. Per job it is in `runs.csv` (`box_seconds`, `billed_minutes`, `cost_billed_usd`) and in the table of every run; `bench/billed.json` is that session's table. The GitHub rows have no billed columns: GitHub's bill was not read, and its rule (each job rounded up to the minute) is what the job-time columns already apply.
+
+The standard boxes lived 117 to 120 s for these runs, so each sat 0 to 3 s short of a third minute.
 
 - **`instabox-macos`: 2 minutes for each run of this job** ($0.08). The sandbox lived about 10 to 12 s longer than the job GitHub reports, so these 105 to 109 s jobs ended just inside their second minute. It is tight: a 119 s job on the same day billed 3 minutes ($0.12). So the honest figure is $0.08 a run as billed, up to $0.12; against GitHub's $0.698 that is 83 to 89% cheaper.
 - **`instabox-macos-large`: 12 to 17 minutes for each run** ($0.96 to $1.36), because the job's sandbox sat about 10 minutes without a job before it was deleted. That is a billing bug being fixed, and on this day it made the large runner cost more per run than GitHub's `macos-26-xlarge` ($0.357). No cost claim is made for the large runner until it is fixed and re-measured; its speed numbers stand.
@@ -33,26 +35,26 @@ Queue wait is from the moment the job could be handed to a runner (the run's cre
 
 ## Every run
 
-| Round | Runner | Cache | Queue | Wall | Resolve | Sim boot | Build | Test | Billed min | Cost | Result |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| 1 | `instabox-macos` | cold | 8 s | 108 s | 10 s | 24 s | 45 s | 14 s | 2 | $0.080 | success |
-| 1 | `macos-26` | cold | 3 s | 567 s | 39 s | 262 s | 140 s | 84 s | 10 | $0.620 | success |
-| 1 | `instabox-macos-large` | cold | 77 s | 86 s | 10 s | 22 s | 29 s | 13 s | 2 | $0.160 | success |
-| 1 | `macos-26-xlarge` | cold | 3 s | 178 s | 18 s | 62 s | 46 s | 20 s | 3 | $0.306 | success |
-| 2 | `instabox-macos` | warm | 11 s | 105 s | 6 s | 23 s | 45 s | 19 s | 2 | $0.080 | success |
-| 2 | `macos-26` | warm | 3 s | 681 s | 30 s | 334 s | 213 s | 71 s | 12 | $0.744 | success |
-| 2 | `instabox-macos-large` | warm | 1 s | 91 s | 6 s | 21 s | 40 s | 14 s | 2 | $0.160 | success |
-| 2 | `macos-26-xlarge` | warm | 3 s | 181 s | 11 s | 60 s | 69 s | 27 s | 4 | $0.408 | success |
-| 3 | `instabox-macos` | warm | 10 s | 109 s | 6 s | 23 s | 42 s | 22 s | 2 | $0.080 | success |
-| 3 | `macos-26` | warm | 3 s | 488 s | 27 s | 262 s | 116 s | 54 s | 9 | $0.558 | success |
-| 3 | `instabox-macos-large` | warm | 1 s | 89 s | 5 s | 22 s | 31 s | 19 s | 2 | $0.160 | success |
-| 3 | `macos-26-xlarge` | warm | 2 s | 185 s | 12 s | 49 s | 82 s | 28 s | 4 | $0.408 | success |
-| 4 | `instabox-macos` | warm | 10 s | 106 s | 6 s | 25 s | 45 s | 19 s | 2 | $0.080 | success |
-| 4 | `macos-26` | warm | 3 s | 803 s | 29 s | 403 s | 223 s | 116 s | 14 | $0.868 | success |
-| 4 | `instabox-macos-large` | warm | 2 s | 89 s | 6 s | 21 s | 37 s | 16 s | 2 | $0.160 | success |
-| 4 | `macos-26-xlarge` | warm | 3 s | 174 s | 11 s | 41 s | 65 s | 35 s | 3 | $0.306 | success |
-| race | `macos-26` | warm | 3 s | 611 s | 42 s | 307 s | 139 s | 92 s | 11 | $0.682 | success |
-| race | `instabox-macos` | warm | 9 s | 108 s | 6 s | 23 s | 52 s | 17 s | 2 | $0.080 | success |
+| Round | Runner | Cache | Queue | Wall | Resolve | Sim boot | Build | Test | Minutes from job time | Cost from job time | Box lived | Billed min | Billed cost | Result |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | `instabox-macos` | cold | 8 s | 108 s | 10 s | 24 s | 45 s | 14 s | 2 | $0.080 | 117 s | 2 | $0.08 | success |
+| 1 | `macos-26` | cold | 3 s | 567 s | 39 s | 262 s | 140 s | 84 s | 10 | $0.620 |  |  |  | success |
+| 1 | `instabox-macos-large` | cold | 77 s | 86 s | 10 s | 22 s | 29 s | 13 s | 2 | $0.160 | 642 + 179 s | 14 | $1.12 | success |
+| 1 | `macos-26-xlarge` | cold | 3 s | 178 s | 18 s | 62 s | 46 s | 20 s | 3 | $0.306 |  |  |  | success |
+| 2 | `instabox-macos` | warm | 11 s | 105 s | 6 s | 23 s | 45 s | 19 s | 2 | $0.080 | 118 s | 2 | $0.08 | success |
+| 2 | `macos-26` | warm | 3 s | 681 s | 30 s | 334 s | 213 s | 71 s | 12 | $0.744 |  |  |  | success |
+| 2 | `instabox-macos-large` | warm | 1 s | 91 s | 6 s | 21 s | 40 s | 14 s | 2 | $0.160 | 628 + 234 s | 15 | $1.20 | success |
+| 2 | `macos-26-xlarge` | warm | 3 s | 181 s | 11 s | 60 s | 69 s | 27 s | 4 | $0.408 |  |  |  | success |
+| 3 | `instabox-macos` | warm | 10 s | 109 s | 6 s | 23 s | 42 s | 22 s | 2 | $0.080 | 120 s | 2 | $0.08 | success |
+| 3 | `macos-26` | warm | 3 s | 488 s | 27 s | 262 s | 116 s | 54 s | 9 | $0.558 |  |  |  | success |
+| 3 | `instabox-macos-large` | warm | 1 s | 89 s | 5 s | 22 s | 31 s | 19 s | 2 | $0.160 | 701 s | 12 | $0.96 | success |
+| 3 | `macos-26-xlarge` | warm | 2 s | 185 s | 12 s | 49 s | 82 s | 28 s | 4 | $0.408 |  |  |  | success |
+| 4 | `instabox-macos` | warm | 10 s | 106 s | 6 s | 25 s | 45 s | 19 s | 2 | $0.080 | 118 s | 2 | $0.08 | success |
+| 4 | `macos-26` | warm | 3 s | 803 s | 29 s | 403 s | 223 s | 116 s | 14 | $0.868 |  |  |  | success |
+| 4 | `instabox-macos-large` | warm | 2 s | 89 s | 6 s | 21 s | 37 s | 16 s | 2 | $0.160 | 639 + 346 s | 17 | $1.36 | success |
+| 4 | `macos-26-xlarge` | warm | 3 s | 174 s | 11 s | 41 s | 65 s | 35 s | 3 | $0.306 |  |  |  | success |
+| race | `macos-26` | warm | 3 s | 611 s | 42 s | 307 s | 139 s | 92 s | 11 | $0.682 |  |  |  | success |
+| race | `instabox-macos` | warm | 9 s | 108 s | 6 s | 23 s | 52 s | 17 s | 2 | $0.080 | 118 s | 2 | $0.08 | success |
 
 ## The side-by-side run (both jobs at once, same commit; not in the medians above)
 

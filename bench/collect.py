@@ -38,9 +38,24 @@ for r in sorted(runs, key=lambda r: r['createdAt']):
             queue_s=int(queue), wall_s=int(wall), resolve_s=int(steps.get('Resolve Swift packages', -1)),
             boot_s=int(steps.get('Boot an iPhone 17 simulator', -1)), build_s=int(steps.get('Build', -1)), test_s=int(steps.get('Test', -1)),
             billed_min=billed, price_per_min=PRICE[label], cost_usd=round(billed * PRICE[label], 3)))
+import os
+bp = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'billed.json')
+BILLMAP = {b['id']: b for b in json.load(open(bp))} if os.path.exists(bp) else {}
+for r in rows:
+    b = BILLMAP.get(r['job_id'])
+    r['box_seconds'] = ' + '.join(f'{x:.0f}' for x in b['boxes']) if b else ''
+    r['billed_minutes'] = b['billed_min'] if b else ''
+    r['cost_billed_usd'] = round(b['billed_min'] * PRICE[r['runner']], 3) if b else ''
+# in the CSVs the computed cost columns carry their source in the name
+RENAME = {'billed_min': 'minutes_from_job_time', 'cost_usd': 'cost_from_job_time_usd', 'cost_per_run_usd': 'cost_from_job_time_usd_per_run',
+          'cost_per_1000_runs_usd': 'cost_from_job_time_usd_per_1000_runs', 'billed_min_median': 'minutes_from_job_time_median', 'billed_min_total': 'minutes_from_job_time_total'}
+def write_csv(path, rs):
+    keys = list(rs[0].keys())
+    with open(path, 'w', newline='') as f:
+        w = csv.writer(f, lineterminator='\n'); w.writerow([RENAME.get(k, k) for k in keys])
+        for r in rs: w.writerow([r[k] for k in keys])
 cols = list(rows[0].keys())
-with open(f'{out}/runs.csv', 'w', newline='') as f:
-    w = csv.DictWriter(f, fieldnames=cols); w.writeheader(); w.writerows(rows)
+write_csv(f'{out}/runs.csv', rows)
 def med(xs): s = sorted(xs); n = len(s); return s[n // 2] if n % 2 else (s[n // 2 - 1] + s[n // 2]) / 2
 def p95(xs): s = sorted(xs); return s[min(len(s), max(1, math.ceil(0.95 * len(s)))) - 1]   # nearest rank
 S = {}
@@ -55,8 +70,11 @@ for label in PRICE:
         price_per_min=PRICE[label], billed_min_median=med([r['billed_min'] for r in rs]), billed_min_total=sum(r['billed_min'] for r in rs),
         cost_per_run_usd=round(sum(r['cost_usd'] for r in rs) / len(rs), 4))
     S[label]['cost_per_1000_runs_usd'] = round(S[label]['cost_per_run_usd'] * 1000, 2)
-with open(f'{out}/summary.csv', 'w', newline='') as f:
-    w = csv.DictWriter(f, fieldnames=list(next(iter(S.values())).keys())); w.writeheader(); w.writerows(S.values())
+    known = [r for r in rs if r['billed_minutes'] != '']
+    S[label]['billed_runs_known'] = len(known)
+    S[label]['billed_minutes_mean'] = round(sum(r['billed_minutes'] for r in known) / len(known), 2) if known else ''
+    S[label]['cost_billed_usd_per_run'] = round(sum(r['cost_billed_usd'] for r in known) / len(known), 4) if known else ''
+write_csv(f'{out}/summary.csv', list(S.values()))
 def pct(a, b): return (b - a) / b * 100 if b else 0
 L = ['# Mac CI benchmark: InstaBox vs GitHub-hosted macOS', '',
      f'Measured {min(r["created_at"] for r in rows)[:10]} in `{REPO}`, branch `{BRANCH}`. Every number below is from these runs: GitHub API job and step timestamps.', '',
@@ -77,15 +95,16 @@ for a, b in PAIRS:
             cost, cheaper = f'no claim today (billed $0.96 to $1.36 a run, see below) vs ${S[b]["cost_per_run_usd"]:.3f}', 'no claim'
         L.append(f'| `{a}` vs `{b}` | {S[a]["wall_median_s"]:.0f} s vs {S[b]["wall_median_s"]:.0f} s | {pct(S[a]["wall_median_s"], S[b]["wall_median_s"]):.0f}% | {cost} | {cheaper} | {S[a]["queue_median_s"]:.0f} s vs {S[b]["queue_median_s"]:.0f} s |')
 BILLED = ['', '## What InstaBox billed', '',
-      "Read from the owning workspace's usage by the Mac CI session on 2026-12-12 (read-only), not measured by this benchmark:", '',
+      "Read from the owning workspace's usage by the Mac CI session on 2026-12-12 (read-only), not measured by this benchmark. Per job it is in `runs.csv` (`box_seconds`, `billed_minutes`, `cost_billed_usd`) and in the table of every run; `bench/billed.json` is that session's table. The GitHub rows have no billed columns: GitHub's bill was not read, and its rule (each job rounded up to the minute) is what the job-time columns already apply.", '',
+      'The standard boxes lived 117 to 120 s for these runs, so each sat 0 to 3 s short of a third minute.', '',
       "- **`instabox-macos`: 2 minutes for each run of this job** ($0.08). The sandbox lived about 10 to 12 s longer than the job GitHub reports, so these 105 to 109 s jobs ended just inside their second minute. It is tight: a 119 s job on the same day billed 3 minutes ($0.12). So the honest figure is $0.08 a run as billed, up to $0.12; against GitHub's $0.698 that is 83 to 89% cheaper.",
       "- **`instabox-macos-large`: 12 to 17 minutes for each run** ($0.96 to $1.36), because the job's sandbox sat about 10 minutes without a job before it was deleted. That is a billing bug being fixed, and on this day it made the large runner cost more per run than GitHub's `macos-26-xlarge` ($0.357). No cost claim is made for the large runner until it is fixed and re-measured; its speed numbers stand."]
 L += BILLED
 L += ['', '"Faster by" is (GitHub median − InstaBox median) / GitHub median; "Cheaper by" is the same on cost per run. A negative number means GitHub won.', '',
       'Queue wait is from the moment the job could be handed to a runner (the run\'s creation, or the end of the job before it, since rounds run one job at a time) to its start. Wall time is job start to job end. Billed minutes are wall time rounded up to the next whole minute, as both price lists say.', '',
-      '## Every run', '', '| Round | Runner | Cache | Queue | Wall | Resolve | Sim boot | Build | Test | Billed min | Cost | Result |', '|---|---|---|---|---|---|---|---|---|---|---|---|']
+      '## Every run', '', '| Round | Runner | Cache | Queue | Wall | Resolve | Sim boot | Build | Test | Minutes from job time | Cost from job time | Box lived | Billed min | Billed cost | Result |', '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|']
 for r in rows:
-    L.append(f'| {r["round"]} | `{r["runner"]}` | {r["cache"]} | {r["queue_s"]} s | {r["wall_s"]} s | {r["resolve_s"]} s | {r["boot_s"]} s | {r["build_s"]} s | {r["test_s"]} s | {r["billed_min"]} | ${r["cost_usd"]:.3f} | {r["result"]} |')
+    L.append(f'| {r["round"]} | `{r["runner"]}` | {r["cache"]} | {r["queue_s"]} s | {r["wall_s"]} s | {r["resolve_s"]} s | {r["boot_s"]} s | {r["build_s"]} s | {r["test_s"]} s | {r["billed_min"]} | ${r["cost_usd"]:.3f} | {(r["box_seconds"] + " s") if r["box_seconds"] else ""} | {r["billed_minutes"]} | {("$%.2f" % r["cost_billed_usd"]) if r["cost_billed_usd"] != "" else ""} | {r["result"]} |')
 bt = {l: S[l]['build_median_s'] + S[l]['test_median_s'] for l in S}
 race = [r for r in rows if r['round'] == 'race']
 if race:
