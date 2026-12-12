@@ -1,0 +1,61 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<link rel="stylesheet" href="../vendor/xterm.css">
+<style>
+  html, body { margin: 0; overflow: hidden; background: #0d0f12; font: 15px -apple-system, system-ui, sans-serif; color: #e6e9ef; }
+  .win { position: absolute; left: 0; top: 0; transform-origin: 0 0; border-radius: 12px; overflow: hidden; background: #15171c; box-shadow: 0 30px 80px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.09); opacity: 0; }
+  .bar { height: 40px; display: flex; align-items: center; gap: 8px; padding: 0 14px; background: #23262d; color: #c3c9d4; white-space: nowrap; overflow: hidden; font-size: 16px; }
+  .bar i { flex: none; width: 13px; height: 13px; border-radius: 50%; }
+  .bar i:nth-child(1) { background: #ff5f57; } .bar i:nth-child(2) { background: #febc2e; } .bar i:nth-child(3) { background: #28c840; }
+  .bar span { flex: 1; text-align: center; margin-right: 56px; font-weight: 600; }
+  .xt { padding: 14px 18px; background: #15171c; }
+  .xterm-viewport { overflow: hidden !important; }
+  #speed { position: absolute; left: 0; right: 0; text-align: center; font: 600 26px -apple-system, system-ui, sans-serif; color: #a9b0bd; opacity: 0; font-variant-numeric: tabular-nums; }
+  #speed b { color: #e6e9ef; }
+  #card { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; opacity: 0; }
+  #card h1 { font: 700 44px -apple-system, system-ui, sans-serif; margin: 0 0 8px; }
+  #card .sub { font-size: 24px; color: #a9b0bd; margin-bottom: 40px; }
+  #card .cols { display: flex; gap: 36px; }
+  body.tall #card .cols { flex-direction: column; gap: 24px; }
+  .col { width: 560px; border-radius: 18px; padding: 30px 36px; background: #15171c; box-shadow: 0 0 0 1px rgba(255,255,255,.09); }
+  .col.win2 { box-shadow: 0 0 0 2px #3ddc97; }
+  .col .name { font: 600 28px Menlo, monospace; } .col .hw { font-size: 20px; color: #a9b0bd; margin: 6px 0 22px; }
+  .col .row { display: flex; justify-content: space-between; align-items: baseline; font-size: 24px; color: #a9b0bd; padding: 7px 0; }
+  .col .row b { font: 700 38px -apple-system, system-ui, sans-serif; color: #e6e9ef; font-variant-numeric: tabular-nums; }
+  #verdict { font: 700 40px -apple-system, system-ui, sans-serif; margin: 38px 0 10px; color: #3ddc97; }
+  #pair2 { font-size: 22px; color: #c3c9d4; margin-bottom: 22px; }
+  #foot { font-size: 17px; color: #7d8594; text-align: center; line-height: 1.5; max-width: 1500px; }
+  body.tall #foot { max-width: 960px; }
+</style></head>
+<body>
+<div class="win" id="w0"><div class="bar"><i></i><i></i><i></i><span></span></div><div class="xt"></div></div>
+<div class="win" id="w1"><div class="bar"><i></i><i></i><i></i><span></span></div><div class="xt"></div></div>
+<div class="win" id="w2"><div class="bar"><i></i><i></i><i></i><span></span></div><div class="xt"></div></div>
+<div id="speed"></div>
+<div id="card"><h1></h1><div class="sub"></div><div class="cols"></div><div id="verdict"></div><div id="pair2"></div><div id="foot"></div></div>
+<script src="../vendor/xterm.js"></script>
+<script>
+const theme = { background: '#15171c', foreground: '#e6e9ef', cursor: '#e6e9ef', green: '#3ddc97', brightGreen: '#3ddc97', blue: '#6ac5ff', brightBlue: '#6ac5ff', cyan: '#6ac5ff', yellow: '#e0b34f', red: '#ff6b6b' }
+const terms = [], wins = [0, 1, 2].map(i => document.getElementById('w' + i))
+window.setup = (cfg) => new Promise(res => {
+  if (cfg.tall) document.body.classList.add('tall')
+  document.body.style.width = cfg.W + 'px'; document.body.style.height = cfg.H + 'px'
+  cfg.terms.forEach((t, i) => {
+    const term = new Terminal({ rows: t.rows, cols: t.cols, fontFamily: 'Menlo, Monaco, monospace', fontSize: t.fs, lineHeight: 1.25, cursorBlink: false, allowProposedApi: true, scrollback: 0, theme })
+    term.open(wins[i].querySelector('.xt')); wins[i].querySelector('.bar span').textContent = t.title; terms.push(term)
+  })
+  const c = cfg.card, card = document.getElementById('card')
+  card.querySelector('h1').textContent = c.title; card.querySelector('.sub').textContent = c.sub
+  card.querySelector('.cols').innerHTML = c.cols.map(k => `<div class="col ${k.best ? 'win2' : ''}"><div class="name">${k.name}</div><div class="hw">${k.hw}</div>` +
+    k.rows.map(r => `<div class="row"><span>${r[0]}</span><b>${r[1]}</b></div>`).join('') + '</div>').join('')
+  document.getElementById('verdict').textContent = c.verdict; document.getElementById('pair2').textContent = c.pair2; document.getElementById('foot').innerHTML = c.foot
+  setTimeout(() => res(wins.map(w => { const r = w.getBoundingClientRect(); return { w: r.width, h: r.height } })), 400)
+})
+window.feed = (i, s) => new Promise(res => terms[i].write(s, res))
+window.frame = (f) => {
+  f.wins.forEach((w, i) => { wins[i].style.transform = `translate(${w.x}px, ${w.y}px) scale(${w.s})`; wins[i].style.opacity = w.o })
+  const sp = document.getElementById('speed'); sp.style.top = f.speed.y + 'px'; sp.style.opacity = f.speed.o; sp.innerHTML = f.speed.html
+  document.getElementById('card').style.opacity = f.card
+}
+</script>
+</body></html>

@@ -1,0 +1,5 @@
+runner,cpu,runs,passed,queue_median_s,queue_max_s,wall_median_s,wall_p95_s,wall_cold_s,wall_warm_median_s,build_median_s,test_median_s,price_per_min,billed_min_median,billed_min_total,cost_per_run_usd,cost_per_1000_runs_usd
+instabox-macos,Apple M6 (Virtual),4,4,10.0,11,107.0,109,108,106,45.0,19.0,0.04,2.0,8,0.08,80.0
+instabox-macos-large,Apple M6 (Virtual),4,4,1.5,77,89.0,91,86,89,34.0,15.0,0.08,2.0,8,0.16,160.0
+macos-26,Apple M1 (Virtual),4,4,3.0,3,624.0,803,567,681,176.5,77.5,0.062,11.0,45,0.6975,697.5
+macos-26-xlarge,Apple M2 Pro (Virtual),4,4,3.0,3,179.5,185,178,181,67.0,27.5,0.102,3.5,14,0.357,357.0

@@ -74,6 +74,25 @@ L += ['', '"Faster by" is (GitHub median − InstaBox median) / GitHub median; "
       '## Every run', '', '| Round | Runner | Cache | Queue | Wall | Resolve | Sim boot | Build | Test | Billed min | Cost | Result |', '|---|---|---|---|---|---|---|---|---|---|---|---|']
 for r in rows:
     L.append(f'| {r["round"]} | `{r["runner"]}` | {r["cache"]} | {r["queue_s"]} s | {r["wall_s"]} s | {r["resolve_s"]} s | {r["boot_s"]} s | {r["build_s"]} s | {r["test_s"]} s | {r["billed_min"]} | ${r["cost_usd"]:.3f} | {r["result"]} |')
+bt = {l: S[l]['build_median_s'] + S[l]['test_median_s'] for l in S}
+race = [r for r in rows if r['round'] == 'race']
+if race:
+    L += ['', '## The side-by-side run (both jobs at once, same commit; not in the medians above)', '', '| Runner | Queue | Wall | Billed min | Cost | Result |', '|---|---|---|---|---|---|']
+    L += [f'| `{r["runner"]}` | {r["queue_s"]} s | {r["wall_s"]} s | {r["billed_min"]} | ${r["cost_usd"]:.3f} | {r["result"]} |' for r in race]
+L += ['', '## What was run', '',
+      'One job, the same on every runner and commit: checkout, restore the Swift package cache (`actions/cache`), resolve 5 Swift packages (Alamofire, swift-collections, swift-algorithms, swift-numerics, swift-async-algorithms), create and boot an iPhone 17 simulator on iOS 26.5, `xcodebuild build-for-testing`, then 23 XCTest tests. Xcode 26.6 (17F113) everywhere. Workflow: `.github/workflows/ci-bench.yml`; workload: `bench/Workload`.',
+      '', 'Four rounds, one job at a time. Round 1 had an empty package cache on every runner (cold); rounds 2 to 4 restored it (warm). Build products are never cached.', '',
+      '## Prices', '',
+      '- GitHub: $0.062 a minute for the standard macOS runner (`macos-26`, 3-core M1, 7 GB) and $0.102 for the 5-core M2 Pro larger runner (`macos-26-xlarge`). "GitHub rounds the minutes and partial minutes each job uses up to the nearest whole minute." Source: https://docs.github.com/en/billing/reference/actions-runner-pricing (hardware: https://docs.github.com/en/actions/reference/runners/github-hosted-runners), read 2026-12-12. The repository is private, so these minutes are billed.',
+      '- InstaBox: $0.04 a minute for `instabox-macos` (6 vCPU, 8 GiB) and $0.08 for `instabox-macos-large` (a whole Mac: 12 vCPU, 16 GiB), "rounded up to the next whole minute per job". Source: https://instabox.sh/docs, pages Pricing and CI (repo files `docs-site/account/pricing.mdx`, `docs-site/use-cases/ci.mdx` on main), read 2026-12-12.',
+      '- Cost per run = billed minutes × price, averaged over the runs. Cost per 1,000 runs = that × 1,000. Plan credits and GitHub\'s included minutes are not counted on either side.', '',
+      '## Read this before quoting the numbers', '',
+      f'- **Small sample.** {min(s["runs"] for s in S.values())} runs per runner on one afternoon, one workload. With 4 runs the p95 is simply the slowest run.',
+      '- **Where GitHub\'s time goes.** On `macos-26` the simulator\'s first boot took 262 to 403 s, more than the build and the tests together. Build plus test alone, median: ' + ', '.join(f'`{l}` {bt[l]:.0f} s' for l in bt) + '. A workload that boots no simulator would show a smaller gap.',
+      '- **GitHub won on queue wait for the standard pair** (3 s against about 10 s for `instabox-macos`). One `instabox-macos-large` job waited 77 s (round 1); the other three waited 1 to 2 s.',
+      '- **InstaBox billed minutes are computed here from the job\'s wall time.** InstaBox bills the job\'s sandbox from start to delete, which can be a few seconds longer than the job GitHub reports. The `instabox-macos` jobs ran 105 to 109 s; if the sandbox outlived a job by more than about 11 s, that run bills 3 minutes ($0.12), not 2 ($0.08). At 3 minutes every run it would be $0.12 a run against $0.698: 83% cheaper instead of 89%. The workspace\'s Usage page has the billed figure; it was not readable from this session.',
+      '- **Hardware differs, on purpose.** This compares what each price buys: `instabox-macos` is 6 vCPU of an M6-class Mac, `macos-26` is 3 cores of an M1. It is a price and time comparison of the two offerings, not of equal hardware.',
+      '- The CPU names are what `sysctl` printed inside each VM.']
 open(f'{out}/results.md', 'w').write('\n'.join(L) + '\n')
 json.dump(dict(summary=S, rows=rows), open(f'{out}/results.json', 'w'), indent=1)
 gh_min = sum(r['billed_min'] for r in rows if r['runner'].startswith('macos-'))
