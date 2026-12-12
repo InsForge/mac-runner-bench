@@ -1,5 +1,5 @@
 // One SwiftUI file, built for every Apple platform the CI image has.
-// Shows the commit it was built from and a live, animated counter.
+// Shows the commit it was built from and the seconds of the wall clock, so every device shows the same beat.
 import SwiftUI
 
 @main
@@ -48,7 +48,7 @@ struct PulseView: View {
                     Text(platform)
                         .font(.system(size: small, weight: .semibold, design: .rounded))
                         .foregroundStyle(.white.opacity(0.9))
-                    Text(String(format: "%.1f", t))
+                    Text(String(format: "%04.1f", w.truncatingRemainder(dividingBy: 60)))
                         .font(.system(size: big, weight: .heavy, design: .rounded))
                         .monospacedDigit()
                         .foregroundStyle(.white)

@@ -1,9 +1,10 @@
 name: apple-platforms
 
 # Mac CI demo: on a push to this branch, an instabox-macos job builds one tiny SwiftUI app (apps/Pulse)
-# for iPhone, iPad, Apple TV, Apple Watch and Apple Vision Pro, runs it in each simulator and records
-# the five real screens at the same time. (CarPlay: the image's Simulator.app can't be scripted to open
-# a CarPlay screen; three probes, see scripts/apple/probe2.sh.) Demo branch only: never merged to main.
+# for iPhone, iPad, Apple TV and Apple Watch, runs it in each simulator and records the four real screens
+# at the same time. Not here: CarPlay (the image's Simulator.app can't be scripted to open a CarPlay
+# screen; three probes, see scripts/apple/probe2.sh) and Vision Pro (its simulator boots, but its shell
+# crashes on every app launch on this image; dry runs 3 and 4). Demo branch only: never merged to main.
 on:
   push:
     branches: [demo/apple-platforms-2]
@@ -31,23 +32,21 @@ jobs:
   apple:
     if: "!contains(github.event.head_commit.message, '[probe]') && !contains(github.event.head_commit.message, '[skip ci]')"
     runs-on: instabox-macos
-    timeout-minutes: 20
+    timeout-minutes: 15
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
       - uses: actions/checkout@v4
-      - name: Fetch the tvOS, watchOS and visionOS simulators
-        # all three are in place before any simulator boots: a runtime arriving later restarts the
+      - name: Fetch the tvOS and watchOS simulators
+        # both are in place before any simulator boots: a runtime arriving later restarts the
         # simulator service and shuts the booted devices down (dry run 1)
         run: |
-          for p in tvOS watchOS visionOS; do
+          for p in tvOS watchOS; do
             ( xcodebuild -downloadPlatform $p > dl-$p.log 2>&1; tr '\r' '\n' < dl-$p.log | grep -v '^\s*$' | tail -1 ) &
           done
           wait
-          xcrun simctl list runtimes | grep -cE 'tvOS|watchOS|visionOS'
-          # Vision Pro's first boot takes minutes (dry run 2): it starts now and the other devices go on meanwhile
-          BOOT_SECS=600 nohup bash -c 'bash scripts/apple/build.sh xros "$(git rev-parse --short HEAD)" && bash scripts/apple/run.sh vision com.apple.CoreSimulator.SimDeviceType.Apple-Vision-Pro-4K xrOS build/xros/Pulse.app; echo "__DONE__ rc=$?"' > vision.log 2>&1 &
-      - name: Build Pulse for iOS, tvOS, watchOS and visionOS
+          xcrun simctl list runtimes | grep -cE 'tvOS|watchOS'
+      - name: Build Pulse for iOS, tvOS and watchOS
         run: |
           SHA=$(git rev-parse --short HEAD)
           for p in ios tvos watchos; do bash scripts/apple/build.sh $p "$SHA" & done; wait
@@ -64,13 +63,7 @@ jobs:
         timeout-minutes: 6
         run: |
           bash scripts/apple/run.sh watch com.apple.CoreSimulator.SimDeviceType.Apple-Watch-Ultra-4-49mm watchOS build/watchos/Pulse.app
-      - name: Apple Vision Pro
-        timeout-minutes: 9
-        run: |
-          for i in $(seq 480); do grep -q __DONE__ vision.log 2>/dev/null && break; sleep 1; done
-          cat vision.log
-          grep -q '__DONE__ rc=0' vision.log
-      - name: Record all five screens
+      - name: Record all four screens
         if: always()
         run: bash scripts/apple/record.sh 9
       - uses: actions/upload-artifact@v4
