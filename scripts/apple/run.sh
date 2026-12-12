@@ -10,7 +10,7 @@ RT=$(xcrun simctl list runtimes -j | python3 -c "import json,sys; r=sorted(x['id
 [ -n "$RT" ] || { echo "no $PLAT runtime: $TAG skipped"; exit 1; }
 ID=$(xcrun simctl create "Pulse $TAG" "$DT" "$RT")
 t0=$(date +%s)
-xcrun simctl boot "$ID"; to 240 xcrun simctl bootstatus "$ID" -b >/dev/null
+xcrun simctl boot "$ID"; to ${BOOT_SECS:-240} xcrun simctl bootstatus "$ID" -b >/dev/null
 echo "$TAG booted in $(( $(date +%s) - t0 )) s ($RT)"
 ts() { echo "$TAG +$(( $(date +%s) - t0 )) s: $*"; }
 ts install; to 150 xcrun simctl install "$ID" "$APP" || { ts "install failed"; to 20 xcrun simctl spawn "$ID" log show --last 3m --style compact --predicate 'process == "installd"' 2>&1 | tail -25; exit 1; }
