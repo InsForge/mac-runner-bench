@@ -2,3 +2,6 @@ __pycache__/
 .build/
 .swiftpm/
 DerivedData/
+bench/Workload/.build/
+bench/Workload/.spm/
+bench/Workload/DerivedData/
