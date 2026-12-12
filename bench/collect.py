@@ -61,14 +61,26 @@ def pct(a, b): return (b - a) / b * 100 if b else 0
 L = ['# Mac CI benchmark: InstaBox vs GitHub-hosted macOS', '',
      f'Measured {min(r["created_at"] for r in rows)[:10]} in `{REPO}`, branch `{BRANCH}`. Every number below is from these runs: GitHub API job and step timestamps.', '',
      '## Result', '',
-     '| Runner | CPU | Runs (passed) | Wall time, median | Wall time, p95 | Queue wait, median (max) | Price per minute | Billed minutes, median | Cost per run (mean) | Cost per 1,000 runs |',
+     '| Runner | CPU | Runs (passed) | Wall time, median | Wall time, p95 | Queue wait, median (max) | Price per minute | Minutes from job time, median | Cost per run from job time (mean) | Per 1,000 runs |',
      '|---|---|---|---|---|---|---|---|---|---|']
 for label, s in S.items():
     L.append(f'| `{label}` | {s["cpu"]} | {s["runs"]} ({s["passed"]}) | {s["wall_median_s"]:.0f} s | {s["wall_p95_s"]:.0f} s | {s["queue_median_s"]:.0f} s ({s["queue_max_s"]:.0f} s) | ${s["price_per_min"]:.3f} | {s["billed_min_median"]:g} | ${s["cost_per_run_usd"]:.3f} | ${s["cost_per_1000_runs_usd"]:.2f} |')
+L += ['', '**The two cost columns are job time rounded up to the minute × price. For GitHub that is what is billed. For InstaBox see "What InstaBox billed" below: the standard runner matches it, the large runner did not on this day.**']
 L += ['', '## InstaBox against GitHub, like for like', '', '| Pair | Wall time, median | Faster by | Cost per run | Cheaper by | Queue wait, median |', '|---|---|---|---|---|---|']
 for a, b in PAIRS:
     if a in S and b in S:
-        L.append(f'| `{a}` vs `{b}` | {S[a]["wall_median_s"]:.0f} s vs {S[b]["wall_median_s"]:.0f} s | {pct(S[a]["wall_median_s"], S[b]["wall_median_s"]):.0f}% | ${S[a]["cost_per_run_usd"]:.3f} vs ${S[b]["cost_per_run_usd"]:.3f} | {pct(S[a]["cost_per_run_usd"], S[b]["cost_per_run_usd"]):.0f}% | {S[a]["queue_median_s"]:.0f} s vs {S[b]["queue_median_s"]:.0f} s |')
+        if a == 'instabox-macos':
+            hi = S[a]['cost_per_run_usd'] + PRICE[a]
+            cost = f'${S[a]["cost_per_run_usd"]:.2f} as billed (up to ${hi:.2f}) vs ${S[b]["cost_per_run_usd"]:.3f}'
+            cheaper = f'{pct(hi, S[b]["cost_per_run_usd"]):.0f} to {pct(S[a]["cost_per_run_usd"], S[b]["cost_per_run_usd"]):.0f}%'
+        else:
+            cost, cheaper = f'no claim today (billed $0.96 to $1.36 a run, see below) vs ${S[b]["cost_per_run_usd"]:.3f}', 'no claim'
+        L.append(f'| `{a}` vs `{b}` | {S[a]["wall_median_s"]:.0f} s vs {S[b]["wall_median_s"]:.0f} s | {pct(S[a]["wall_median_s"], S[b]["wall_median_s"]):.0f}% | {cost} | {cheaper} | {S[a]["queue_median_s"]:.0f} s vs {S[b]["queue_median_s"]:.0f} s |')
+BILLED = ['', '## What InstaBox billed', '',
+      "Read from the owning workspace's usage by the Mac CI session on 2026-12-12 (read-only), not measured by this benchmark:", '',
+      "- **`instabox-macos`: 2 minutes for each run of this job** ($0.08). The sandbox lived about 10 to 12 s longer than the job GitHub reports, so these 105 to 109 s jobs ended just inside their second minute. It is tight: a 119 s job on the same day billed 3 minutes ($0.12). So the honest figure is $0.08 a run as billed, up to $0.12; against GitHub's $0.698 that is 83 to 89% cheaper.",
+      "- **`instabox-macos-large`: 12 to 17 minutes for each run** ($0.96 to $1.36), because the job's sandbox sat about 10 minutes without a job before it was deleted. That is a billing bug being fixed, and on this day it made the large runner cost more per run than GitHub's `macos-26-xlarge` ($0.357). No cost claim is made for the large runner until it is fixed and re-measured; its speed numbers stand."]
+L += BILLED
 L += ['', '"Faster by" is (GitHub median − InstaBox median) / GitHub median; "Cheaper by" is the same on cost per run. A negative number means GitHub won.', '',
       'Queue wait is from the moment the job could be handed to a runner (the run\'s creation, or the end of the job before it, since rounds run one job at a time) to its start. Wall time is job start to job end. Billed minutes are wall time rounded up to the next whole minute, as both price lists say.', '',
       '## Every run', '', '| Round | Runner | Cache | Queue | Wall | Resolve | Sim boot | Build | Test | Billed min | Cost | Result |', '|---|---|---|---|---|---|---|---|---|---|---|---|']
@@ -90,7 +102,6 @@ L += ['', '## What was run', '',
       f'- **Small sample.** {min(s["runs"] for s in S.values())} runs per runner on one afternoon, one workload. With 4 runs the p95 is simply the slowest run.',
       '- **Where GitHub\'s time goes.** On `macos-26` the simulator\'s first boot took 262 to 403 s, more than the build and the tests together. Build plus test alone, median: ' + ', '.join(f'`{l}` {bt[l]:.0f} s' for l in bt) + '. A workload that boots no simulator would show a smaller gap.',
       '- **GitHub won on queue wait for the standard pair** (3 s against about 10 s for `instabox-macos`). One `instabox-macos-large` job waited 77 s (round 1); the other three waited 1 to 2 s.',
-      '- **InstaBox billed minutes are computed here from the job\'s wall time.** InstaBox bills the job\'s sandbox from start to delete, which can be a few seconds longer than the job GitHub reports. The `instabox-macos` jobs ran 105 to 109 s; if the sandbox outlived a job by more than about 11 s, that run bills 3 minutes ($0.12), not 2 ($0.08). At 3 minutes every run it would be $0.12 a run against $0.698: 83% cheaper instead of 89%. The workspace\'s Usage page has the billed figure; it was not readable from this session.',
       '- **Hardware differs, on purpose.** This compares what each price buys: `instabox-macos` is 6 vCPU of an M6-class Mac, `macos-26` is 3 cores of an M1. It is a price and time comparison of the two offerings, not of equal hardware.',
       '- The CPU names are what `sysctl` printed inside each VM.']
 open(f'{out}/results.md', 'w').write('\n'.join(L) + '\n')

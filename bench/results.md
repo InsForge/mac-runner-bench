@@ -4,19 +4,28 @@ Measured 2026-12-12 in `InsForge/mac-runner-bench`, branch `bench/mac-ci-vs-gith
 
 ## Result
 
-| Runner | CPU | Runs (passed) | Wall time, median | Wall time, p95 | Queue wait, median (max) | Price per minute | Billed minutes, median | Cost per run (mean) | Cost per 1,000 runs |
+| Runner | CPU | Runs (passed) | Wall time, median | Wall time, p95 | Queue wait, median (max) | Price per minute | Minutes from job time, median | Cost per run from job time (mean) | Per 1,000 runs |
 |---|---|---|---|---|---|---|---|---|---|
 | `instabox-macos` | Apple M6 (Virtual) | 4 (4) | 107 s | 109 s | 10 s (11 s) | $0.040 | 2 | $0.080 | $80.00 |
 | `instabox-macos-large` | Apple M6 (Virtual) | 4 (4) | 89 s | 91 s | 2 s (77 s) | $0.080 | 2 | $0.160 | $160.00 |
 | `macos-26` | Apple M1 (Virtual) | 4 (4) | 624 s | 803 s | 3 s (3 s) | $0.062 | 11 | $0.698 | $697.50 |
 | `macos-26-xlarge` | Apple M2 Pro (Virtual) | 4 (4) | 180 s | 185 s | 3 s (3 s) | $0.102 | 3.5 | $0.357 | $357.00 |
 
+**The two cost columns are job time rounded up to the minute × price. For GitHub that is what is billed. For InstaBox see "What InstaBox billed" below: the standard runner matches it, the large runner did not on this day.**
+
 ## InstaBox against GitHub, like for like
 
 | Pair | Wall time, median | Faster by | Cost per run | Cheaper by | Queue wait, median |
 |---|---|---|---|---|---|
-| `instabox-macos` vs `macos-26` | 107 s vs 624 s | 83% | $0.080 vs $0.698 | 89% | 10 s vs 3 s |
-| `instabox-macos-large` vs `macos-26-xlarge` | 89 s vs 180 s | 50% | $0.160 vs $0.357 | 55% | 2 s vs 3 s |
+| `instabox-macos` vs `macos-26` | 107 s vs 624 s | 83% | $0.08 as billed (up to $0.12) vs $0.698 | 83 to 89% | 10 s vs 3 s |
+| `instabox-macos-large` vs `macos-26-xlarge` | 89 s vs 180 s | 50% | no claim today (billed $0.96 to $1.36 a run, see below) vs $0.357 | no claim | 2 s vs 3 s |
+
+## What InstaBox billed
+
+Read from the owning workspace's usage by the Mac CI session on 2026-12-12 (read-only), not measured by this benchmark:
+
+- **`instabox-macos`: 2 minutes for each run of this job** ($0.08). The sandbox lived about 10 to 12 s longer than the job GitHub reports, so these 105 to 109 s jobs ended just inside their second minute. It is tight: a 119 s job on the same day billed 3 minutes ($0.12). So the honest figure is $0.08 a run as billed, up to $0.12; against GitHub's $0.698 that is 83 to 89% cheaper.
+- **`instabox-macos-large`: 12 to 17 minutes for each run** ($0.96 to $1.36), because the job's sandbox sat about 10 minutes without a job before it was deleted. That is a billing bug being fixed, and on this day it made the large runner cost more per run than GitHub's `macos-26-xlarge` ($0.357). No cost claim is made for the large runner until it is fixed and re-measured; its speed numbers stand.
 
 "Faster by" is (GitHub median − InstaBox median) / GitHub median; "Cheaper by" is the same on cost per run. A negative number means GitHub won.
 
@@ -69,6 +78,5 @@ Four rounds, one job at a time. Round 1 had an empty package cache on every runn
 - **Small sample.** 4 runs per runner on one afternoon, one workload. With 4 runs the p95 is simply the slowest run.
 - **Where GitHub's time goes.** On `macos-26` the simulator's first boot took 262 to 403 s, more than the build and the tests together. Build plus test alone, median: `instabox-macos` 64 s, `instabox-macos-large` 49 s, `macos-26` 254 s, `macos-26-xlarge` 94 s. A workload that boots no simulator would show a smaller gap.
 - **GitHub won on queue wait for the standard pair** (3 s against about 10 s for `instabox-macos`). One `instabox-macos-large` job waited 77 s (round 1); the other three waited 1 to 2 s.
-- **InstaBox billed minutes are computed here from the job's wall time.** InstaBox bills the job's sandbox from start to delete, which can be a few seconds longer than the job GitHub reports. The `instabox-macos` jobs ran 105 to 109 s; if the sandbox outlived a job by more than about 11 s, that run bills 3 minutes ($0.12), not 2 ($0.08). At 3 minutes every run it would be $0.12 a run against $0.698: 83% cheaper instead of 89%. The workspace's Usage page has the billed figure; it was not readable from this session.
 - **Hardware differs, on purpose.** This compares what each price buys: `instabox-macos` is 6 vCPU of an M6-class Mac, `macos-26` is 3 cores of an M1. It is a price and time comparison of the two offerings, not of equal hardware.
 - The CPU names are what `sysctl` printed inside each VM.

@@ -20,16 +20,18 @@ const dur = x => { const s = Math.round(x); return `${Math.floor(s / 60)}m ${Str
 const usd = x => '$' + x.toFixed(x < 1 ? 3 : 2)
 const word = (p, good, bad) => `${Math.abs(p).toFixed(0)}% ${p >= 0 ? good : bad}`
 const fast = pct(a.wall_median_s, b.wall_median_s), cheap = pct(a.cost_per_run_usd, b.cost_per_run_usd)
+// InstaBox billed 2 minutes for each standard run (checked against the workspace's usage); one minute more is the upper bound shown
+const aHi = a.cost_per_run_usd + a.price_per_min, cheapLo = pct(aHi, b.cost_per_run_usd), fastL = pct(al.wall_median_s, bl.wall_median_s)
 const card = {
   title: 'Same iOS job, same commit', sub: `${a.runs} runs on each runner, one at a time · measured ${R.rows[0].created_at.slice(0, 10)}`,
   cols: [
     { name: 'instabox-macos', hw: `InstaBox · 6 vCPU, 8 GiB · $${a.price_per_min.toFixed(2)} a minute`, best: fast >= 0 && cheap >= 0,
-      rows: [['Median run', dur(a.wall_median_s)], ['Cost per run', usd(a.cost_per_run_usd)], ['1,000 runs', '$' + a.cost_per_1000_runs_usd.toFixed(0)], ['Wait for a machine', a.queue_median_s.toFixed(0) + ' s']] },
+      rows: [['Median run', dur(a.wall_median_s)], ['Cost per run', `$${a.cost_per_run_usd.toFixed(2)}–$${aHi.toFixed(2)}`], ['1,000 runs', `$${a.cost_per_1000_runs_usd.toFixed(0)}–$${(aHi * 1000).toFixed(0)}`], ['Wait for a machine', a.queue_median_s.toFixed(0) + ' s']] },
     { name: 'macos-26', hw: `GitHub-hosted · 3 cores, 7 GiB · $${b.price_per_min.toFixed(3)} a minute`, best: fast < 0 && cheap < 0,
       rows: [['Median run', dur(b.wall_median_s)], ['Cost per run', usd(b.cost_per_run_usd)], ['1,000 runs', '$' + b.cost_per_1000_runs_usd.toFixed(0)], ['Wait for a machine', b.queue_median_s.toFixed(0) + ' s']] }],
-  verdict: `InstaBox: ${word(fast, 'faster', 'slower')}, ${word(cheap, 'cheaper', 'more expensive')}`,
-  pair2: al && bl ? `Larger machines: instabox-macos-large ${dur(al.wall_median_s)}, ${usd(al.cost_per_run_usd)} a run · macos-26-xlarge ${dur(bl.wall_median_s)}, ${usd(bl.cost_per_run_usd)} a run` : '',
-  foot: 'Xcode 26.6, iPhone 17 simulator: resolve 5 Swift packages, build, 23 tests. Medians of all runs; cost is job time rounded up to the minute × the published price.<br>Prices: docs.github.com/billing/reference/actions-runner-pricing and instabox.sh/docs (Pricing, CI), read 2026-12-12.' }
+  verdict: `InstaBox: ${word(fast, 'faster', 'slower')}, ${cheapLo.toFixed(0)}–${cheap.toFixed(0)}% cheaper`,
+  pair2: al && bl ? `Larger machines, speed only: instabox-macos-large ${dur(al.wall_median_s)} · macos-26-xlarge ${dur(bl.wall_median_s)} (${word(fastL, 'faster', 'slower')})` : '',
+  foot: 'Xcode 26.6, iPhone 17 simulator: resolve 5 Swift packages, build, 23 tests. Medians of all runs. GitHub cost: job time rounded up to the minute × its price. InstaBox billed 2 minutes for each of these runs ($0.08); a run that reaches a third minute is $0.12.<br>Prices: docs.github.com/billing/reference/actions-runner-pricing and instabox.sh/docs (Pricing, CI), read 2026-12-12.' }
 const fsz = tall ? 22 : 22
 const cfg = { W, H, tall, card, terms: [
   { rows: P.hdr.rows, cols: P.hdr.cols, fs: 20, title: 'mac-runner-bench — zsh' },
