@@ -14,7 +14,13 @@ xcrun simctl boot "$ID"; to ${BOOT_SECS:-240} xcrun simctl bootstatus "$ID" -b >
 echo "$TAG booted in $(( $(date +%s) - t0 )) s ($RT)"
 ts() { echo "$TAG +$(( $(date +%s) - t0 )) s: $*"; }
 ts install; to 150 xcrun simctl install "$ID" "$APP" || { ts "install failed"; to 20 xcrun simctl spawn "$ID" log show --last 3m --style compact --predicate 'process == "installd"' 2>&1 | tail -25; exit 1; }
-ts launch; to 90 xcrun simctl launch "$ID" sh.instabox.demo.pulse
+ts launch
+# a freshly booted Vision Pro refuses the first launches while its shell is still starting (dry run 3)
+for try in 1 2 3 4 5 6; do
+  to 90 xcrun simctl launch "$ID" sh.instabox.demo.pulse && break
+  [ $try = 6 ] && { ts "launch failed"; exit 1; }
+  ts "launch try $try failed, again in 20 s"; sleep 20
+done
 [ "$PLAT" = iOS ] && { to 30 xcrun simctl status_bar "$ID" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4 || ts "status_bar timed out"; }
 sleep 2
 to 20 xcrun simctl io "$ID" screenshot "rec/$TAG.png" >/dev/null 2>&1 || ts "screenshot timed out"
