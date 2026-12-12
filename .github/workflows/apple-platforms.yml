@@ -6,7 +6,7 @@ name: apple-platforms
 # can't be scripted to attach a CarPlay screen, so scripts/apple/carplay.sh is not run.) Demo branch only: never merged to main.
 on:
   push:
-    branches: [demo/apple-platforms]
+    branches: [demo/apple-platforms-2]
 
 permissions:
   contents: read
@@ -15,12 +15,12 @@ jobs:
   probe:
     if: contains(github.event.head_commit.message, '[probe]')
     runs-on: instabox-macos
-    timeout-minutes: 9
+    timeout-minutes: 12
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
       - uses: actions/checkout@v4
-      - run: bash scripts/apple/probe.sh
+      - run: bash scripts/apple/probe2.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
