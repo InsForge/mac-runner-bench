@@ -1,0 +1,26 @@
+name: ci-bench
+
+# Mac CI benchmark: the same job on instabox-macos and on GitHub-hosted macOS. Benchmark branch only.
+on:
+  push:
+    branches: [bench/mac-ci-vs-github]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    if: contains(github.event.head_commit.message, '[probe]')
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26, macos-26-xlarge, instabox-macos-large]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 5
+    steps:
+      - run: |
+          sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize; sw_vers -productVersion
+          ls -d /Applications/Xcode*; xcode-select -p; xcodebuild -version
+          xcrun simctl list runtimes | grep -i ios
+          xcrun simctl list devices available | grep -E "iPhone 17 \(|-- iOS" | head -12
+          swift --version 2>&1 | head -1; df -h / | tail -1
