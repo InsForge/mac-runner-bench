@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+"""Mac CI benchmark: read every round's jobs from the GitHub API and write runs.csv, summary.csv and results.md.
+  python3 collect.py <out dir>
+Numbers come only from the API's job and step timestamps and the job logs (CPU line, cache state)."""
+import csv, json, math, re, subprocess, sys, datetime as dt
+REPO, BRANCH = 'InsForge/mac-runner-bench', 'bench/mac-ci-vs-github'
+out = sys.argv[1]
+# published prices, USD per minute; each job rounds up to the next whole minute on both sides
+PRICE = {'instabox-macos': 0.04, 'instabox-macos-large': 0.08, 'macos-26': 0.062, 'macos-26-xlarge': 0.102}
+PAIRS = [('instabox-macos', 'macos-26'), ('instabox-macos-large', 'macos-26-xlarge')]
+def gh(*a): return subprocess.check_output(['gh', *a], text=True)
+def ts(s): return dt.datetime.fromisoformat(s.replace('Z', '+00:00'))
+runs = json.loads(gh('run', 'list', '--repo', REPO, '--branch', BRANCH, '--limit', '60', '--json', 'databaseId,displayTitle,headSha,createdAt,conclusion'))
+rows = []
+for r in sorted(runs, key=lambda r: r['createdAt']):
+    m = re.match(r'ci-bench: round (\d+)', r['displayTitle']); race = '[race]' in r['displayTitle']
+    if not (m or race): continue
+    rnd = m.group(1) if m else 'race'
+    jobs = json.loads(gh('api', f'repos/{REPO}/actions/runs/{r["databaseId"]}/jobs?per_page=50'))['jobs']
+    prev_done = None
+    for j in sorted(jobs, key=lambda j: j.get('started_at') or ''):
+        mm = re.match(r'ios \((.+)\)', j['name'])
+        if not mm or j['status'] != 'completed': continue
+        # rounds run one job at a time: a job can only be handed to a runner once the one before it ended
+        released = ts(j['created_at']) if (race or prev_done is None) else max(ts(j['created_at']), prev_done)
+        prev_done = ts(j['completed_at'])
+        label = mm.group(1)
+        try: log = gh('api', f'repos/{REPO}/actions/jobs/{j["id"]}/logs')
+        except subprocess.CalledProcessError: log = ''
+        cache = (re.search(r'^\S+ package cache: (cold|warm)', log, re.M) or [None, '?'])[1]
+        cpu = (re.search(r'^\S+ (Apple M[^\n]*|Intel[^\n]*)$', log, re.M) or [None, '?'])[1].strip()
+        steps = {s['name']: (ts(s['completed_at']) - ts(s['started_at'])).total_seconds() for s in j['steps'] if s.get('completed_at') and s.get('started_at')}
+        wall = (ts(j['completed_at']) - ts(j['started_at'])).total_seconds()
+        queue = max(0, (ts(j['started_at']) - released).total_seconds())
+        billed = max(1, math.ceil(wall / 60))
+        rows.append(dict(round=rnd, runner=label, run_id=r['databaseId'], job_id=j['id'], commit=r['headSha'][:7], cache=cache, cpu=cpu,
+            result=j['conclusion'], created_at=j['created_at'], started_at=j['started_at'], completed_at=j['completed_at'],
+            queue_s=int(queue), wall_s=int(wall), resolve_s=int(steps.get('Resolve Swift packages', -1)),
+            boot_s=int(steps.get('Boot an iPhone 17 simulator', -1)), build_s=int(steps.get('Build', -1)), test_s=int(steps.get('Test', -1)),
+            billed_min=billed, price_per_min=PRICE[label], cost_usd=round(billed * PRICE[label], 3)))
+cols = list(rows[0].keys())
+with open(f'{out}/runs.csv', 'w', newline='') as f:
+    w = csv.DictWriter(f, fieldnames=cols); w.writeheader(); w.writerows(rows)
+def med(xs): s = sorted(xs); n = len(s); return s[n // 2] if n % 2 else (s[n // 2 - 1] + s[n // 2]) / 2
+def p95(xs): s = sorted(xs); return s[min(len(s), max(1, math.ceil(0.95 * len(s)))) - 1]   # nearest rank
+S = {}
+for label in PRICE:
+    rs = [r for r in rows if r['runner'] == label and r['round'] != 'race']
+    if not rs: continue
+    S[label] = dict(runner=label, cpu=' / '.join(sorted({r['cpu'] for r in rs})), runs=len(rs), passed=sum(r['result'] == 'success' for r in rs),
+        queue_median_s=med([r['queue_s'] for r in rs]), queue_max_s=max(r['queue_s'] for r in rs),
+        wall_median_s=med([r['wall_s'] for r in rs]), wall_p95_s=p95([r['wall_s'] for r in rs]),
+        wall_cold_s=med([r['wall_s'] for r in rs if r['cache'] == 'cold'] or [0]), wall_warm_median_s=med([r['wall_s'] for r in rs if r['cache'] == 'warm'] or [0]),
+        build_median_s=med([r['build_s'] for r in rs]), test_median_s=med([r['test_s'] for r in rs]),
+        price_per_min=PRICE[label], billed_min_median=med([r['billed_min'] for r in rs]), billed_min_total=sum(r['billed_min'] for r in rs),
+        cost_per_run_usd=round(sum(r['cost_usd'] for r in rs) / len(rs), 4))
+    S[label]['cost_per_1000_runs_usd'] = round(S[label]['cost_per_run_usd'] * 1000, 2)
+with open(f'{out}/summary.csv', 'w', newline='') as f:
+    w = csv.DictWriter(f, fieldnames=list(next(iter(S.values())).keys())); w.writeheader(); w.writerows(S.values())
+def pct(a, b): return (b - a) / b * 100 if b else 0
+L = ['# Mac CI benchmark: InstaBox vs GitHub-hosted macOS', '',
+     f'Measured {min(r["created_at"] for r in rows)[:10]} in `{REPO}`, branch `{BRANCH}`. Every number below is from these runs: GitHub API job and step timestamps.', '',
+     '## Result', '',
+     '| Runner | CPU | Runs (passed) | Wall time, median | Wall time, p95 | Queue wait, median (max) | Price per minute | Billed minutes, median | Cost per run (mean) | Cost per 1,000 runs |',
+     '|---|---|---|---|---|---|---|---|---|---|']
+for label, s in S.items():
+    L.append(f'| `{label}` | {s["cpu"]} | {s["runs"]} ({s["passed"]}) | {s["wall_median_s"]:.0f} s | {s["wall_p95_s"]:.0f} s | {s["queue_median_s"]:.0f} s ({s["queue_max_s"]:.0f} s) | ${s["price_per_min"]:.3f} | {s["billed_min_median"]:g} | ${s["cost_per_run_usd"]:.3f} | ${s["cost_per_1000_runs_usd"]:.2f} |')
+L += ['', '## InstaBox against GitHub, like for like', '', '| Pair | Wall time, median | Faster by | Cost per run | Cheaper by | Queue wait, median |', '|---|---|---|---|---|---|']
+for a, b in PAIRS:
+    if a in S and b in S:
+        L.append(f'| `{a}` vs `{b}` | {S[a]["wall_median_s"]:.0f} s vs {S[b]["wall_median_s"]:.0f} s | {pct(S[a]["wall_median_s"], S[b]["wall_median_s"]):.0f}% | ${S[a]["cost_per_run_usd"]:.3f} vs ${S[b]["cost_per_run_usd"]:.3f} | {pct(S[a]["cost_per_run_usd"], S[b]["cost_per_run_usd"]):.0f}% | {S[a]["queue_median_s"]:.0f} s vs {S[b]["queue_median_s"]:.0f} s |')
+L += ['', '"Faster by" is (GitHub median − InstaBox median) / GitHub median; "Cheaper by" is the same on cost per run. A negative number means GitHub won.', '',
+      'Queue wait is from the moment the job could be handed to a runner (the run\'s creation, or the end of the job before it, since rounds run one job at a time) to its start. Wall time is job start to job end. Billed minutes are wall time rounded up to the next whole minute, as both price lists say.', '',
+      '## Every run', '', '| Round | Runner | Cache | Queue | Wall | Resolve | Sim boot | Build | Test | Billed min | Cost | Result |', '|---|---|---|---|---|---|---|---|---|---|---|---|']
+for r in rows:
+    L.append(f'| {r["round"]} | `{r["runner"]}` | {r["cache"]} | {r["queue_s"]} s | {r["wall_s"]} s | {r["resolve_s"]} s | {r["boot_s"]} s | {r["build_s"]} s | {r["test_s"]} s | {r["billed_min"]} | ${r["cost_usd"]:.3f} | {r["result"]} |')
+open(f'{out}/results.md', 'w').write('\n'.join(L) + '\n')
+json.dump(dict(summary=S, rows=rows), open(f'{out}/results.json', 'w'), indent=1)
+gh_min = sum(r['billed_min'] for r in rows if r['runner'].startswith('macos-'))
+print(f'{len(rows)} job rows; GitHub-hosted billed minutes in these rows: {gh_min}')
