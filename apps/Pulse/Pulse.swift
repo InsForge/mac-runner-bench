@@ -15,11 +15,11 @@ struct PulseView: View {
 
     var platform: String {
         #if os(watchOS)
-        return "watchOS"
+        return "Apple Watch"
         #elseif os(tvOS)
         return "Apple TV"
         #elseif os(visionOS)
-        return "visionOS"
+        return "Vision Pro"
         #else
         return UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"
         #endif
@@ -31,8 +31,9 @@ struct PulseView: View {
         let big = ring / 4.2, small = ring / 15
         TimelineView(.animation) { ctx in
             let t = ctx.date.timeIntervalSince(start)
+            let w = ctx.date.timeIntervalSinceReferenceDate
             ZStack {
-                LinearGradient(colors: [hue(t * 0.12), hue(t * 0.12 + 0.35)],
+                LinearGradient(colors: [hue(w * 0.12), hue(w * 0.12 + 0.35)],
                                startPoint: .topLeading, endPoint: .bottomTrailing)
                     .ignoresSafeArea()
                 ForEach(0..<3) { i in
@@ -41,7 +42,7 @@ struct PulseView: View {
                         .stroke(Color.white.opacity(0.85 - Double(i) * 0.25),
                                 style: StrokeStyle(lineWidth: ring / 22, lineCap: .round))
                         .frame(width: ring - CGFloat(i) * ring / 5, height: ring - CGFloat(i) * ring / 5)
-                        .rotationEffect(.degrees(t * (120 + Double(i) * 70) * (i % 2 == 0 ? 1 : -1)))
+                        .rotationEffect(.degrees(w * (120 + Double(i) * 70) * (i % 2 == 0 ? 1 : -1)))
                 }
                 VStack(spacing: big / 6) {
                     Text(platform)

@@ -1,9 +1,9 @@
 name: apple-platforms
 
-# Mac CI demo: on a push to this branch, an instabox-macos job builds one tiny
-# SwiftUI app (apps/Pulse) for iPhone, iPad and Apple TV, runs it in each
-# simulator and records the real screens. (CarPlay: the image's Simulator.app
-# can't be scripted to attach a CarPlay screen, so scripts/apple/carplay.sh is not run.) Demo branch only: never merged to main.
+# Mac CI demo: on a push to this branch, an instabox-macos job builds one tiny SwiftUI app (apps/Pulse)
+# for iPhone, iPad, Apple TV, Apple Watch and Apple Vision Pro, runs it in each simulator and records
+# the five real screens at the same time. (CarPlay: the image's Simulator.app can't be scripted to open
+# a CarPlay screen; three probes, see scripts/apple/probe2.sh.) Demo branch only: never merged to main.
 on:
   push:
     branches: [demo/apple-platforms-2]
@@ -29,31 +29,45 @@ jobs:
           if-no-files-found: warn
 
   apple:
-    if: "!contains(github.event.head_commit.message, '[probe]')"
+    if: "!contains(github.event.head_commit.message, '[probe]') && !contains(github.event.head_commit.message, '[skip ci]')"
     runs-on: instabox-macos
-    timeout-minutes: 12
+    timeout-minutes: 14
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
       - uses: actions/checkout@v4
-      - name: Fetch the tvOS simulator
-        run: nohup bash -c 'xcodebuild -downloadPlatform tvOS > tvos-dl.log 2>&1; echo; echo __FETCHED__ >> tvos-dl.log' >/dev/null 2>&1 &
-      - name: Build Pulse for iOS and tvOS
+      - name: Fetch the tvOS, watchOS and visionOS simulators
+        run: |
+          for p in tvOS watchOS visionOS; do
+            nohup bash -c "xcodebuild -downloadPlatform $p > dl-$p.log 2>&1; echo; echo __FETCHED__ >> dl-$p.log" >/dev/null 2>&1 &
+          done
+      - name: Build Pulse for iOS, tvOS, watchOS and visionOS
         run: |
           SHA=$(git rev-parse --short HEAD)
-          bash scripts/apple/build.sh ios "$SHA" & bash scripts/apple/build.sh tvos "$SHA" & wait
-          test -x build/ios/Pulse.app/Pulse && test -x build/tvos/Pulse.app/Pulse
-      - name: iPhone 17 Pro and iPad Pro
-        run: |
-          bash scripts/apple/run.sh iphone com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro iOS build/ios/Pulse.app 6 SimRuntime.iOS-27-2 & A=$!
-          bash scripts/apple/run.sh ipad "com.apple.CoreSimulator.SimDeviceType.iPad-Pro-13-inch-M5-12GB" iOS build/ios/Pulse.app 6 SimRuntime.iOS-27-2 & B=$!
-          wait $A; wait $B
+          for p in ios tvos watchos xros; do bash scripts/apple/build.sh $p "$SHA" & done; wait
+          for p in ios tvos watchos xros; do test -x build/$p/Pulse.app/Pulse; done
+      - name: iPhone 17 Pro
+        run: bash scripts/apple/run.sh iphone com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro iOS build/ios/Pulse.app SimRuntime.iOS-27-2
+      - name: iPad Pro
+        run: bash scripts/apple/run.sh ipad "com.apple.CoreSimulator.SimDeviceType.iPad-Pro-13-inch-M5-12GB" iOS build/ios/Pulse.app SimRuntime.iOS-27-2
       - name: Apple TV 4K
-        timeout-minutes: 5
+        timeout-minutes: 6
         run: |
-          for i in $(seq 180); do grep -q __FETCHED__ tvos-dl.log 2>/dev/null && break; sleep 1; done
-          tr '\r' '\n' < tvos-dl.log | grep -v '^\s*$' | tail -2
-          bash scripts/apple/run.sh appletv com.apple.CoreSimulator.SimDeviceType.Apple-TV-4K-3rd-generation-1080p tvOS build/tvos/Pulse.app 6
+          for i in $(seq 300); do grep -q __FETCHED__ dl-tvOS.log 2>/dev/null && break; sleep 1; done
+          bash scripts/apple/run.sh appletv com.apple.CoreSimulator.SimDeviceType.Apple-TV-4K-3rd-generation-1080p tvOS build/tvos/Pulse.app
+      - name: Apple Watch Ultra
+        timeout-minutes: 6
+        run: |
+          for i in $(seq 300); do grep -q __FETCHED__ dl-watchOS.log 2>/dev/null && break; sleep 1; done
+          bash scripts/apple/run.sh watch com.apple.CoreSimulator.SimDeviceType.Apple-Watch-Ultra-4-49mm watchOS build/watchos/Pulse.app
+      - name: Apple Vision Pro
+        timeout-minutes: 7
+        run: |
+          for i in $(seq 300); do grep -q __FETCHED__ dl-visionOS.log 2>/dev/null && break; sleep 1; done
+          bash scripts/apple/run.sh vision com.apple.CoreSimulator.SimDeviceType.Apple-Vision-Pro-4K xrOS build/xros/Pulse.app
+      - name: Record all five screens
+        if: always()
+        run: bash scripts/apple/record.sh 9
       - uses: actions/upload-artifact@v4
         if: always()
         with:
