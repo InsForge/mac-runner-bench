@@ -1,0 +1,30 @@
+name: billing-check
+# One run by hand, 2026-12-13 (InstaBox ciBillFromJobStart, before it is turned on for customers):
+# are CI boxes billed from their job's start, and not at all when no job ran on them?
+# Six short macOS jobs, two at a time, so a box waits ready before its job. Job 4 fails on purpose:
+# fail-fast then cancels the jobs still queued, whose boxes never ran one.
+# Dispatch only: no schedule, no push. Safe to delete once the check is done.
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  short:
+    strategy:
+      max-parallel: 2
+      fail-fast: true
+      matrix:
+        n: [1, 2, 3, 4, 5, 6]
+    runs-on: instabox-macos
+    timeout-minutes: 5
+    steps:
+      - name: wait
+        env:
+          N: ${{ matrix.n }}
+        run: |
+          date -u
+          # 3 outlasts 4, so no job is released before 4 fails.
+          if [ "$N" = 3 ]; then sleep 60; else sleep 30; fi
+          date -u
+          if [ "$N" = 4 ]; then echo "failing on purpose"; exit 1; fi
