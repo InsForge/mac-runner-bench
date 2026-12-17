@@ -1,5 +1,5 @@
 name: Paired macOS CI
-run-name: "02 · SwiftFormat, ripgrep, RunnersBench"
+run-name: "Matched Mac CI · C3 / D3"
 on:
   push:
     branches: ['bench/paired-mac-20261217']
@@ -13,9 +13,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        workload: ['C', 'D', 'E']
-        round: [2]
-        runner: [macos-26, instabox-macos]
+        include:
+          - {workload: "C", round: 3, runner: macos-26}
+          - {workload: "C", round: 3, runner: instabox-macos}
+          - {workload: "D", round: 3, runner: macos-26}
+          - {workload: "D", round: 3, runner: instabox-macos}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     env:
