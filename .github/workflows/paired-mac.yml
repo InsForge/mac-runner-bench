@@ -1,5 +1,5 @@
 name: Paired macOS CI
-run-name: "Matched Mac CI · C7"
+run-name: "Matched Mac CI · D7"
 on:
   push:
     branches: ['bench/paired-mac-20261217']
@@ -14,8 +14,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {workload: "C", round: 7, runner: macos-26}
-          - {workload: "C", round: 7, runner: instabox-macos}
+          - {workload: "D", round: 7, runner: macos-26}
+          - {workload: "D", round: 7, runner: instabox-macos}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     env:
