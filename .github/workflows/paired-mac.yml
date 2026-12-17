@@ -1,5 +1,5 @@
 name: Paired macOS CI
-run-name: "01 · Xcode, Nuke, SwiftFormat and RunnersBench CI"
+run-name: "02 · SwiftFormat, ripgrep, RunnersBench"
 on:
   push:
     branches: ['bench/paired-mac-20261217']
@@ -13,8 +13,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        workload: ['A', 'B', 'E', 'C']
-        round: [1]
+        workload: ['C', 'D', 'E']
+        round: [2]
         runner: [macos-26, instabox-macos]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
