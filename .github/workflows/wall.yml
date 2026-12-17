@@ -1,0 +1,96 @@
+name: iphone-wall
+
+# Demo: one push, the same iOS job on both sides. InstaBox starts it again each time it ends (one at a time);
+# GitHub-hosted macOS runs it once. Every build ends with the app open on an iPhone. No caches. Demo branch only.
+on:
+  push:
+    branches: [demo/iphone-wall]
+permissions:
+  contents: read
+jobs:
+  instabox:
+    if: "!contains(github.event.head_commit.message, '[skip ci]')"
+    name: instabox ${{ matrix.n }}
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        n: [1, 2, 3, 4, 5, 6, 7]
+    runs-on: instabox-macos
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    defaults:
+      run:
+        working-directory: bench/Workload
+    steps:
+      - uses: actions/checkout@v4
+      - name: Machine and Xcode
+        run: |
+          sysctl -n machdep.cpu.brand_string; echo "cores $(sysctl -n hw.ncpu), memory $(( $(sysctl -n hw.memsize) / 1073741824 )) GiB, macOS $(sw_vers -productVersion)"
+          xcodebuild -version
+      - name: Resolve Swift packages
+        run: |
+          xcodebuild -resolvePackageDependencies -scheme Workload -clonedSourcePackagesDirPath .spm | tail -12
+      - name: Boot an iPhone 17 simulator
+        run: |
+          ID=$(xcrun simctl create bench-iphone "iPhone 17" com.apple.CoreSimulator.SimRuntime.iOS-26-5)
+          echo "SIM_ID=$ID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$ID"; xcrun simctl bootstatus "$ID" -b | tail -1
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing -scheme Workload -destination "id=$SIM_ID" -derivedDataPath DerivedData \
+            -clonedSourcePackagesDirPath .spm -disableAutomaticPackageResolution CODE_SIGNING_ALLOWED=NO | tail -15
+      - name: Test
+        run: |
+          set -o pipefail
+          xcodebuild test-without-building -scheme Workload -destination "id=$SIM_ID" -derivedDataPath DerivedData \
+            | grep -E "Test Suite 'All tests'|Executed|error|failed|\*\* TEST" | tail -12
+      - name: Open the app on the iPhone
+        run: bash ../Phone/open.sh "$SIM_ID" ${{ matrix.n }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phone-${{ matrix.n }}
+          path: bench/Phone/phone.png
+
+  github:
+    if: "!contains(github.event.head_commit.message, '[skip ci]')"
+    name: github
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    defaults:
+      run:
+        working-directory: bench/Workload
+    steps:
+      - uses: actions/checkout@v4
+      - name: Machine and Xcode
+        run: |
+          sysctl -n machdep.cpu.brand_string; echo "cores $(sysctl -n hw.ncpu), memory $(( $(sysctl -n hw.memsize) / 1073741824 )) GiB, macOS $(sw_vers -productVersion)"
+          xcodebuild -version
+      - name: Resolve Swift packages
+        run: |
+          xcodebuild -resolvePackageDependencies -scheme Workload -clonedSourcePackagesDirPath .spm | tail -12
+      - name: Boot an iPhone 17 simulator
+        run: |
+          ID=$(xcrun simctl create bench-iphone "iPhone 17" com.apple.CoreSimulator.SimRuntime.iOS-26-5)
+          echo "SIM_ID=$ID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$ID"; xcrun simctl bootstatus "$ID" -b | tail -1
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing -scheme Workload -destination "id=$SIM_ID" -derivedDataPath DerivedData \
+            -clonedSourcePackagesDirPath .spm -disableAutomaticPackageResolution CODE_SIGNING_ALLOWED=NO | tail -15
+      - name: Test
+        run: |
+          set -o pipefail
+          xcodebuild test-without-building -scheme Workload -destination "id=$SIM_ID" -derivedDataPath DerivedData \
+            | grep -E "Test Suite 'All tests'|Executed|error|failed|\*\* TEST" | tail -12
+      - name: Open the app on the iPhone
+        run: bash ../Phone/open.sh "$SIM_ID" 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phone-github
+          path: bench/Phone/phone.png
