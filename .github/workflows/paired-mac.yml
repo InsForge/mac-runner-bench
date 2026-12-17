@@ -1,5 +1,5 @@
 name: Paired macOS CI
-run-name: "01 · ripgrep release"
+run-name: "01 · Xcode, Nuke, SwiftFormat and RunnersBench CI"
 on:
   push:
     branches: ['bench/paired-mac-20261217']
@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        workload: ['D']
+        workload: ['A', 'B', 'E', 'C']
         round: [1]
         runner: [macos-26, instabox-macos]
     runs-on: ${{ matrix.runner }}
