@@ -1,0 +1,60 @@
+[
+  {
+    "id": 154234577150,
+    "source": "https://github.com/InsForge/mac-runner-bench/actions/runs/50032784710/job/154234577150",
+    "dispatch": "2026-12-17T10:34:37Z",
+    "start": "2026-12-17T10:34:51Z",
+    "end": "2026-12-17T10:36:36Z",
+    "markers": [
+      "2026-12-17T10:34:55.2063260Z + xcode",
+      "2026-12-17T10:34:55.2433520Z + swift",
+      "2026-12-17T10:34:56.4952260Z + init",
+      "2026-12-17T10:34:56.5054190Z + fetch",
+      "2026-12-17T10:34:57.0339580Z + checkout",
+      "2026-12-17T10:34:57.0760450Z + simulator_list",
+      "2026-12-17T10:34:57.4085190Z + simulator_boot",
+      "2026-12-17T10:35:04.7019420Z + Nuke_build",
+      "2026-12-17T10:35:52.4840230Z + Nuke_test",
+      "2026-12-17T10:36:08.1097860Z + Nuke_summary",
+      "2026-12-17T10:36:10.6846520Z + Nuke_tests",
+      "2026-12-17T10:36:10.8527320Z + NukeUI_build",
+      "2026-12-17T10:36:19.6574010Z + NukeUI_test",
+      "2026-12-17T10:36:23.9020660Z + NukeUI_summary",
+      "2026-12-17T10:36:23.9793720Z + NukeUI_tests",
+      "2026-12-17T10:36:24.0084840Z + NukeExtensions_build",
+      "2026-12-17T10:36:27.6883810Z + NukeExtensions_test",
+      "2026-12-17T10:36:29.7863040Z + NukeExtensions_summary",
+      "2026-12-17T10:36:29.8477970Z + NukeExtensions_tests",
+      "2026-12-17T10:36:29.8710590Z MAC_SAMPLE"
+    ]
+  },
+  {
+    "id": 154234576482,
+    "source": "https://github.com/InsForge/mac-runner-bench/actions/runs/50032784710/job/154234576482",
+    "dispatch": "2026-12-17T10:34:37Z",
+    "start": "2026-12-17T10:34:41Z",
+    "end": "2026-12-17T10:45:16Z",
+    "markers": [
+      "2026-12-17T10:34:46.1958930Z + xcode",
+      "2026-12-17T10:34:46.3186690Z + swift",
+      "2026-12-17T10:34:49.9367590Z + init",
+      "2026-12-17T10:34:49.9570390Z + fetch",
+      "2026-12-17T10:34:51.0667860Z + checkout",
+      "2026-12-17T10:34:51.2264600Z + simulator_list",
+      "2026-12-17T10:35:18.5590420Z + simulator_boot",
+      "2026-12-17T10:38:16.1753380Z + Nuke_build",
+      "2026-12-17T10:41:40.2141550Z + Nuke_test",
+      "2026-12-17T10:42:37.7640900Z + Nuke_summary",
+      "2026-12-17T10:42:46.3474020Z + Nuke_tests",
+      "2026-12-17T10:42:46.6578340Z + NukeUI_build",
+      "2026-12-17T10:43:17.8594060Z + NukeUI_test",
+      "2026-12-17T10:43:53.0327450Z + NukeUI_summary",
+      "2026-12-17T10:43:55.5447000Z + NukeUI_tests",
+      "2026-12-17T10:43:55.9343510Z + NukeExtensions_build",
+      "2026-12-17T10:44:22.4758400Z + NukeExtensions_test",
+      "2026-12-17T10:44:41.4335760Z + NukeExtensions_summary",
+      "2026-12-17T10:44:42.7289060Z + NukeExtensions_tests",
+      "2026-12-17T10:44:42.9278010Z MAC_SAMPLE"
+    ]
+  }
+]

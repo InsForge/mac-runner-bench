@@ -1,0 +1,46 @@
+# Copy to .github/workflows/reproduce-mac.yml on your own repository's default branch.
+# One click runs two macOS jobs. The runner providers may bill your account.
+name: Reproduce one matched pair
+on:
+  workflow_dispatch:
+    inputs:
+      workload:
+        description: 'A XcodeBenchmark, B Nuke, C SwiftFormat, D ripgrep, E RunnersBench CI'
+        type: choice
+        options: ['A', 'B', 'C', 'D', 'E']
+        default: 'B'
+      round:
+        description: Repetition index
+        type: choice
+        options: ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10']
+permissions:
+  contents: read
+jobs:
+  pair:
+    name: ${{ inputs.workload }} / ${{ inputs.round }} / ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26, instabox-macos]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Measure one workload
+        env:
+          WORKLOAD: ${{ inputs.workload }}
+          ROUND: ${{ inputs.round }}
+          PROVIDER: ${{ matrix.runner }}
+        run: python3 study/run.py "$WORKLOAD" "$ROUND" "$PROVIDER"
+      - name: Save measurement
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: measure-${{ inputs.workload }}-${{ inputs.round }}-${{ matrix.runner }}
+          path: measurements/sample.json
+          if-no-files-found: error
+          retention-days: 30

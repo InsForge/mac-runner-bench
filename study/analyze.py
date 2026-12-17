@@ -81,7 +81,8 @@ def parse(record):
                 commit=record['commit'], source=SOURCES[case][1], run_created=record['run_created'],
                 created=record['created'], started=record['started'], ended=record['ended'],
                 cpu=s.get('cpu'), vcpu=s.get('cores'), ram_gib=s.get('bytes',0)/2**30, os=s.get('macos'),
-                xcode=s.get('xcode','').replace('\n',' '), wait_s=wait, queue_s=queue, job_s=job,
+                image=s.get('image'), python=s.get('python'), simulator_initial=s.get('simulator',{}).get('initial_state'),
+                list_s=stages.get('simulator_list'), xcode=s.get('xcode','').replace('\n',' '), wait_s=wait, queue_s=queue, job_s=job,
                 tests=s.get('test_count',s.get('tests')), digest=s.get('test_digest',s.get('output_sha256')),
                 skipped=sum(len(x['skipped']) for x in s['suites'].values()) if s.get('suites') else None,
                 boot_s=stages.get('simulator_boot'), xcode_build_s=s.get('xcode_build_seconds'),
@@ -131,7 +132,7 @@ def summarize(records, partial=False):
             success=sum(x['status']=='success' and x['rep'] not in same for x in attempts)
             times=[p[which] for p in pairs]
             stats=obj[lab]=dict(attempts=len(attempts),success=success)
-            cols=['job_s','wait_s','queue_s','boot_s','xcode_build_s','swift_build_s','swift_test_s','rust_build_s',
+            cols=['job_s','wait_s','queue_s','list_s','boot_s','xcode_build_s','swift_build_s','swift_test_s','rust_build_s',
                   'ci_subtotal_s','redis_s','posthog_s','zod_s']
             for col in cols:
                 vals=[t[col] for t in times if t[col] is not None]
@@ -160,13 +161,35 @@ def summarize(records, partial=False):
             mix['modeled_savings']=1-mix[IB]['usd_per_1k_plus_0']/mix[GH]['usd_per_1k_plus_0']
     return [rows[k] for k in sorted(rows)],results
 
+def release_check(rows, summary):
+    """Block publication of the fixed all-success headline if any premise changes."""
+    require(len(rows)==100 and len({r['id'] for r in rows})==100, 'Incomplete ledger')
+    require(all(r['status']=='success' for r in rows), 'Failures must be reviewed before release')
+    for label,cpu,cores,ram in [(GH,'Apple M1 (Virtual)',3,7),(IB,'Apple M6 (Virtual)',6,8)]:
+        machines=[r for r in rows if r['runner']==label]
+        require(len(machines)==50 and all((r['cpu'],int(r['vcpu']),float(r['ram_gib']))==
+                (cpu,cores,ram) for r in machines), 'Runner configuration changed')
+    for case in NAMES:
+        items=[r for r in rows if r['case']==case]
+        require(len(items)==20 and summary[case]['paired']==10, 'Check pair exclusions')
+        if case in 'BC':
+            require(len({r['digest'] for r in items})==1, 'Test set changed between repetitions')
+            require({int(r['tests']) for r in items}=={810 if case=='B' else 4881}, 'Test count changed')
+        if case=='B':
+            require({int(r['skipped']) for r in items}=={5}, 'Skip count changed')
+            require({r['simulator_initial'] for r in items}=={'Shutdown'}, 'Check simulator state')
+    require(len(summary['ABCD']['valid_rounds'])==10, 'Incomplete aggregate')
+
 def main():
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--partial',action='store_true',help='Validate a work in progress without claiming a full panel')
     ap.add_argument('--data',type=Path,default=BASE/'data')
+    ap.add_argument('--release',action='store_true',help='Also verify every claim in the all-success report')
     args=ap.parse_args()
     records=[json.loads(s) for s in (args.data/'current.jsonl').read_text().splitlines()]
     rows,summary=summarize(records,args.partial)
+    if args.release:
+        release_check(rows,summary)
     with (args.data/'jobs.csv').open('w',newline='') as f:
         w=csv.DictWriter(f,fieldnames=list(rows[0]))
         w.writeheader()
